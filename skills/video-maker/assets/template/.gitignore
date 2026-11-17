@@ -1,0 +1,12 @@
+node_modules/
+.env
+output/
+.history/
+raw/
+public/clips/
+public/cutouts/
+public/timelapse/
+analysis/thumbnails/
+analysis/sheets/
+analysis/detail/
+*.log

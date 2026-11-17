@@ -1,0 +1,76 @@
+# Talking-head video (you on camera)
+
+Flow: prepare → transcribe → cut pauses/mistakes → captions → hook → (optional) impact word and
+cutout → Reels.
+
+The speech language comes from `project.json → narration.language` (ISO 639-1, default `"en"`); every tool
+below uses it unless you pass `--language`.
+
+## 1. Transcription
+
+`python tools/transcribe.py --clip clips/IMG_0042.mp4` → `analysis/transcripts/IMG_0042.json`
+(faster-whisper with VAD and per-word timing, verbatim mode to keep hesitations). `cut_speech.py`
+transcribes on its own if there's no transcript yet.
+
+- Default model `large-v3-turbo` (1.6 GB, the best cost/benefit); weak CPU: `--model small`.
+  The first time, the model is only downloaded with `--download`, after the user authorizes it (without it: exit code 3).
+- Network blocks HuggingFace? With authorization: `pip install sherpa-onnx` and `--engine sherpa --download` (Whisper
+  turbo from GitHub; word timing approximated by the VAD, ±0.2 s — good enough for captions and cuts).
+
+## 2. Cut pauses and mistakes
+
+```
+python tools/cut_speech.py clips/IMG_0042.mp4 --dry-run         # shows what will be cut
+python tools/cut_speech.py clips/IMG_0042.mp4 --replace         # writes to project.json
+```
+- Pauses longer than `--limit` (0.5 s) are cut, leaving `--pad` (0.15 s) on both sides; the edges are
+  refined with silencedetect. Faster "YouTube" pace: `--limit 0.35 --pad 0.1`.
+- Repeated sentences (you made a mistake and said it again): text similarity between nearby sentences and
+  restarts within a sentence. Keeps the **last** take (`--shot last`, default) or the **best** (`--shot best`:
+  Whisper confidence, no hesitation, complete sentence).
+- Hesitation sounds ("uh", "um", "er" in English; "ahn", "hum", "éé" in Portuguese) are always removed; `--fillers`
+  also removes standalone filler words. The filler lists are per language (`en`, `pt`; other languages fall
+  back to `en`) — e.g. "like", "basically", "literally" in English; "tipo", "né", "sabe" in Portuguese.
+- Noisy room: `--noise -28`.
+- **Review the captions**: transcription gets technical names and numbers wrong ("you pee ess" → "UPS",
+  "12.7V" → "12 V 7 Ah"). Fix the text (`t`) of the words in `scene.captions` without touching the timings.
+- Creates ~30 s scenes (`free` mode) with `captions` already on the new timing and the report `analysis/cuts_<clip>.json`.
+  Show the user the removed sentences (the script prints them) — they can check them in 30 s.
+
+## 3. Word-by-word captions
+
+Already done (`scene.captions`). Style in `project.style.captions`: `"word"` (lights up when spoken),
+`"sentence"` or `"none"`. Size: `style.captionSize`.
+
+## 4. On-screen hook
+
+In the first scene: `{"type":"hook","text":"This UPS *lasts 4 hours*","at":0,"duration":2.8,"sound":"whoosh"}`.
+Use the strongest line of the speech (usually the result), up to ~8 words, one or two in `*highlight*`.
+
+## 5. Impact word behind the person + background swap
+
+1. Cut out the person in the segment: `python tools/cut_out_person.py clips/IMG_0042.mp4 --start 10 --end 25`
+   (uses the best engine available: VideoMaMa → RVM → MediaPipe; first time with RVM: 15 MB model, only with
+   authorization → `--download`. VideoMaMa is NON-commercial use only: monetized video → `--engine rvm`)
+   (only the segment you need — it's slow on CPU, see timings in `--help`).
+2. On the shot: `"cutout": "cutouts/IMG_0042_alpha.webm"`.
+3. Overlay: `{"type":"impactWord","text":"12 VOLTS","onWord":"twelve","duration":2}` — the word
+   sits between the background and the person.
+4. Swap the background: on the shot, `"replaceBackground": "#1D2024"` or `"images/workbench.jpg"`.
+
+Engine order (details and installation: `docs/alternatives.md`): **VideoMaMa** (2026, mask-guided video
+diffusion — best hair and fingers; NVIDIA GPU; non-commercial license) → **RVM** (made for videos of people,
+stable edges, runs on CPU/GPU on every OS; its GPL license doesn't affect the video) → **MediaPipe** (fast, blurry
+edges). BiRefNet has great edges on photos, but it's heavy and flickers on video.
+RVM timings below; VideoMaMa on an RTX 4090 ≈ 1–2 min per 10 s of video (plus the RVM guide mask).
+Measured: ~3.5 frames/s on a 2-core CPU at 1280 px (≈ 9 min per minute of video); 8-core CPU
+≈ 3–5 min/min; NVIDIA GPU or Apple Silicon ≈ 0.5–2 min/min.
+
+## 6. Checklist (motion) timed to the speech
+
+`{"type":"list","title":"You'll need","items":[{"text":"12 V battery","onWord":"battery"},…],"sound":"pop"}`
+— each item comes in when its word is spoken (works with the `captions` of the recorded speech).
+
+## 7. Reels / Shorts
+
+See `shorts.md`: `generate_shorts.py --scenes … --hook "…"` follows the face (OpenCV) and adds big captions.

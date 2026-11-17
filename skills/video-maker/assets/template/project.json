@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "title": "New video",
+  "format": {"width": 1920, "height": 1080, "fps": 30},
+  "style": {"captions": "word"},
+  "narration": {"engine": "none", "language": "en", "padBefore": 0.4, "padAfter": 0.6},
+  "originalAudio": 0,
+  "scenes": [
+    {
+      "id": "opening",
+      "name": "Opening",
+      "shots": [],
+      "overlays": [
+        {"type": "title", "text": "New *project*", "subtitle": "Put the clips in raw/ and ask for the first cut", "at": 0, "duration": 4}
+      ]
+    }
+  ]
+}

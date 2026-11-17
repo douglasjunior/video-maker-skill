@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Maker</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true"></span>
+      <span class="brand-text">Video Maker</span>
+      <span class="project-title" id="projectTitle"></span>
+    </div>
+    <div class="actions">
+      <button type="button" id="btUndo" class="bt" title="Restores the project to before the last request">Undo</button>
+      <button type="button" id="btDraft" class="bt" title="Half resolution, quick to check">Export draft</button>
+      <button type="button" id="btFinal" class="bt bt-primary">Export video</button>
+      <div class="progress" id="progress" hidden>
+        <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+        <span class="progress-text" id="progressText" aria-live="polite"></span>
+        <button type="button" class="bt bt-mini" id="btCancelRender" title="Cancel export">×</button>
+      </div>
+      <button type="button" id="btOutput" class="bt bt-mini" title="Open the output/ folder">Folder</button>
+    </div>
+  </header>
+
+  <main class="area">
+    <section class="stage" aria-label="Remotion Studio">
+      <div class="stage-notice" id="stageNotice">Opening Remotion Studio…</div>
+      <iframe id="studio" title="Remotion Studio" hidden></iframe>
+      <a id="studioLink" class="studio-link" target="_blank" rel="noopener noreferrer" hidden>open the Studio in another tab ↗</a>
+    </section>
+
+    <aside class="sidebar" aria-label="Side panel">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab" id="tab-requests" aria-controls="pane-requests" aria-selected="true">Requests</button>
+        <button type="button" role="tab" class="tab" id="tab-scenes" aria-controls="pane-scenes" aria-selected="false" tabindex="-1">Scenes</button>
+        <button type="button" role="tab" class="tab" id="tab-clips" aria-controls="pane-clips" aria-selected="false" tabindex="-1">Clips</button>
+      </div>
+
+      <section class="pane" id="pane-requests" role="tabpanel" aria-labelledby="tab-requests">
+        <div class="conversation" id="conversation" aria-live="polite"></div>
+        <div class="suggestions" id="suggestions" aria-label="Quick suggestions"></div>
+        <form class="request" id="requestForm">
+          <div class="moment-row">
+            <label for="moment">At moment</label>
+            <input id="moment" name="moment" inputmode="numeric" placeholder="mm:ss" maxlength="9" autocomplete="off">
+            <span class="hint">Ctrl+Enter sends</span>
+          </div>
+          <label class="sr" for="text">Your request</label>
+          <textarea id="text" name="text" rows="4" placeholder="E.g.: make scene 3 shorter and highlight the battery"></textarea>
+          <div class="button-row">
+            <button type="button" class="bt bt-mini" id="btNew" title="Claude forgets the previous requests">New conversation</button>
+            <button type="button" class="bt" id="btStop" disabled>Stop</button>
+            <button type="submit" class="bt bt-primary" id="btSend">Send</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="pane" id="pane-scenes" role="tabpanel" aria-labelledby="tab-scenes" hidden>
+        <div class="summary" id="scenesSummary"></div>
+        <ol class="scene-list" id="sceneList"></ol>
+      </section>
+
+      <section class="pane" id="pane-clips" role="tabpanel" aria-labelledby="tab-clips" hidden>
+        <p class="hint">Click a thumbnail to mention the clip in your request.</p>
+        <div id="clipList"></div>
+      </section>
+    </aside>
+  </main>
+</body>
+</html>
