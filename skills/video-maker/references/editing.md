@@ -28,14 +28,14 @@ The maker video viewer wants three things: **see that it works**, **understand h
 - Prefer the shot where: the hand doesn't cover the part, it's in focus, the part is centered, the light is good.
 - Repetitions (5 identical screws): show the first one in full, speed up or cut the others.
 - Mistakes and rework: cut, unless they teach something ("if you reverse it, it burns — so check") — then it becomes content.
-- Use `analyze_clips.py --detail CLIP START END --step 0.5` to find the exact start/end frame of an action.
+- Use `analyze_clips.ts --detail CLIP START END --step 0.5` to find the exact start/end frame of an action.
 
 ## Pacing and speed
 
 - Change shots every **3–8 s** (close-up ~3 s, wide shot up to 8 s). More than 10 s still on the
   same shot only if something important happens in it.
 - Speed: **1.5–3×** continuous task (screwing, stripping wire); **4–8×** repetitive; **above 8×**
-  timelapse with `speed_up.py` (the browser preview can't handle more than ~8×).
+  timelapse with `speed_up.ts` (the browser preview can't handle more than ~8×).
 - **Keep 1×** at decision or risk moments: polarity, first power-on, measurement, cutting with a
   dangerous tool, the final test. Speeding up there gives an impression of carelessness.
 - A scene with narration in `speedup` mode lasts as long as the speech: if the shots add up to much more than the speech, the
@@ -73,8 +73,8 @@ The maker video viewer wants three things: **see that it works**, **understand h
 ## First cut checklist
 
 1. Structure with the 7 blocks (or a reason why not).
-2. No shot with speed > 8× (use speed_up.py) and risk moments at 1×.
-3. Total length within what was asked (`timeline.py`).
+2. No shot with speed > 8× (use speed_up.ts) and risk moments at 1×.
+3. Total length within what was asked (`timeline.ts`).
 4. All warnings resolved or explained.
 5. Project facts you don't know → the scene's `notes` + a question to the user.
 6. Tell the user in 3–5 lines: length, structure, what you cut/sped up and what you need from them.

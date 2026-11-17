@@ -5,22 +5,25 @@ generates the narration and applies captions, highlights, 3D, music and Shorts. 
 
 ## 1. Install (once)
 
-**Programs** (Claude checks everything with `check_environment.py` and shows the missing command):
+**Programs** (Claude checks everything with `check_environment.mjs` and shows the missing command):
 
 | | Windows 10/11 | macOS | Linux (Ubuntu/Debian) |
 |---|---|---|---|
-| Node.js 18+ | `winget install OpenJS.NodeJS.LTS` | `brew install node` | `sudo apt install nodejs npm` |
+| Node.js 20+ | `winget install OpenJS.NodeJS.LTS` | `brew install node` | `sudo apt install nodejs npm` (or the LTS from nodejs.org) |
 | ffmpeg (with zscale) | `winget install Gyan.FFmpeg` | `brew install ffmpeg` | `sudo apt install ffmpeg` |
-| Python 3.9+ | `winget install Python.Python.3.12` | `brew install python@3.12` | preinstalled |
 | Claude Code | `npm install -g @anthropic-ai/claude-code` | same | same |
 
-Optional (each one enables a feature): `pip install faster-whisper` (transcription: own voice and talking-head video),
-`pip install onnxruntime numpy` (person cutout; on Windows with a GPU: `onnxruntime-directml`),
-`pip install opencv-python-headless` (Shorts following the face), `pip install mediapipe opencv-python-headless`
-(skeleton, light trail and 3D critter in the hand), `pip install chatterbox-tts` (free local voice —
-see docs/narration.md). On Windows use `py -m pip install ...`.
-Highest-quality person cutout: **VideoMaMa** (NVIDIA GPU, ≈10 GB, **non-commercial use only**) — installation
-in docs/alternatives.md; without it, the cutout uses RobustVideoMatting.
+That's all — no Python needed. The tools run with Node (`npx tsx tools/<name>.ts`), and the heavier optional parts
+are installed **inside the project folder, on demand, only after you say yes**: `@huggingface/transformers`
+(transcription with a local Whisper: own voice and talking-head video), `sherpa-onnx-node` + `phonemizer` (Piper
+voice) and `onnxruntime-node` (person cutout).
+Body tracking, the selfie cutout and Shorts that follow the face use MediaPipe in a headless Chrome (Remotion's,
+or the Chrome/Edge/Chromium you already have).
+
+Optional Python 3.9+ only for two extras: **Chatterbox** (free local voice: `pip install chatterbox-tts`, on
+Windows `py -m pip install chatterbox-tts` — see docs/narration.md) and **VideoMaMa**, the highest-quality person
+cutout (NVIDIA GPU, ≈10 GB, **non-commercial use only**) — installation in docs/alternatives.md; without it, the
+cutout uses RobustVideoMatting.
 
 **The skill** — pick one:
 - **With the skills CLI** (recommended): `npx skills add douglasjunior/video-maker-skill -g -a claude-code`
@@ -37,8 +40,8 @@ Check: open Claude Code and ask "check if my environment is ready to edit video"
 2. Say: **"I want to edit a new video of my UPS build. The clips are in D:\Phone\UPS"**.
 3. Claude asks for your authorization to install the project dependencies (≈300 MB, only in its folder) and
    Remotion's render browser (≈100 MB). **It never installs or downloads anything without asking** — the same goes
-   for the AI models (Whisper 1.6 GB, Chatterbox 3 GB, MediaPipe 40 MB, cutout 15 MB), requested only when the
-   feature is used for the first time.
+   for the AI models and optional packages (Whisper ≈1.1 GB + a ≈450 MB package, Chatterbox 3 GB, MediaPipe 40 MB,
+   cutout 15 MB + onnxruntime-node), requested only when the feature is used for the first time.
    Then it creates the project (e.g. `D:\Videos\Homemade UPS`), copies the clips to `raw/`, converts them
    (may take a few minutes: ~1–2 min per 10 min of footage) and "watches" everything through contact sheets.
 4. It asks up to 3 questions: what the video is about, desired length and **which narration** — ElevenLabs, Chatterbox
@@ -52,8 +55,7 @@ Check: open Claude Code and ask "check if my environment is ready to edit video"
      **Export video** (final, in `output/`).
 7. Ask for tweaks ("make scene 3 shorter and highlight the battery") until it's good. Export.
 
-Open the panel again later: in the project folder, `py panel\server.py` (Windows) or
-`python3 panel/server.py` (macOS/Linux).
+Open the panel again later: in the project folder, `npx tsx panel/server.ts` (same command on Windows, macOS and Linux).
 
 ## 3. Set up ElevenLabs
 
@@ -64,7 +66,7 @@ Open the panel again later: in the project folder, `py panel\server.py` (Windows
    The `.env` never goes to the chat or to git.
 4. Choose the voice (Voices / Voice Library, filter by the video's language) and give the **voice_id** to Claude
    ("use voice <id>") — it saves it in the project.
-5. Before generating, it shows how many credits it will spend (`generate_narration.py --estimate`).
+5. Before generating, it shows how many credits it will spend (`generate_narration.ts --estimate`).
 
 Narration language: set `narration.language` in `project.json` (ISO 639-1 code, default `"en"`; e.g. `"pt"` for
 Brazilian Portuguese) — or just tell Claude which language the video is in.
@@ -76,8 +78,7 @@ on CPU it takes a few minutes per minute of speech). You can mix: each scene can
 
 Happens on machines without a dedicated graphics card or with an old driver. Use the software renderer:
 ```
-py tools\render.py --gl swangle          (Windows)
-python3 tools/render.py --gl swangle     (macOS/Linux)
+npx tsx tools/render.ts --gl swangle
 ```
 It's 2–3× slower, but always works. If the error is "couldn't download Chrome" (corporate network),
 point to the installed Chrome: `--browser "C:\Program Files\Google\Chrome\Application\chrome.exe"`

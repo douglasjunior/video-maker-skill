@@ -9,20 +9,24 @@
     "tsc": "tsc --noEmit"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.0",
     "@react-three/fiber": "9.8.2",
     "@remotion/cli": "4.0.540",
     "@remotion/fonts": "4.0.540",
     "@remotion/google-fonts": "4.0.540",
     "@remotion/three": "4.0.540",
+    "playwright-core": "1.64.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "4.0.540",
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
+    "tsx": "4.23.15",
     "typescript": "5.9.3"
   }
 }

@@ -6,12 +6,21 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
-    "lib": ["DOM", "ES2022"],
+    "lib": [
+      "DOM",
+      "ES2022"
+    ],
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "noUnusedLocals": true
   },
-  "include": ["src", "remotion.config.ts", "project.json"]
+  "include": [
+    "src",
+    "tools",
+    "panel",
+    "remotion.config.ts",
+    "project.json"
+  ]
 }

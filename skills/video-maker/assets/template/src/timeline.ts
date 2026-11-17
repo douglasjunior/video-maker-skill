@@ -1,4 +1,4 @@
-// ⚠️ KEEP IN SYNC with tools/timeline.py (same rule, same numbers).
+// Single source of the timing rule: tools/timeline.ts imports it, so the CLI and Remotion always agree.
 // Pure function: project.json → frames. No React here.
 
 import type {ListItem, Project, Scene, Shot, Overlay, Word} from './types';
@@ -133,7 +133,7 @@ export function computeTimeline(project: Project): Timeline {
       if (!(t.end > t.start)) warnings.push(`shot ${i + 1}: end (${t.end}) is not greater than start (${t.start})`);
       const z = Math.max(t.zoom?.from ?? 1, t.zoom?.to ?? 1);
       if (z > MAX_ZOOM + 1e-9) warnings.push(`shot ${i + 1}: zoom ${fmt(z)} above ${fmt(MAX_ZOOM)} (image loses sharpness)`);
-      if (t.replaceBackground && !t.cutout) warnings.push(`shot ${i + 1}: replaceBackground needs "cutout" (run cut_out_person.py)`);
+      if (t.replaceBackground && !t.cutout) warnings.push(`shot ${i + 1}: replaceBackground needs "cutout" (run tools/cut_out_person.ts)`);
     });
     const sum = natural.reduce((a, b) => a + b, 0);
 
@@ -150,7 +150,7 @@ export function computeTimeline(project: Project): Timeline {
       const audioDur = ok ? (scene.narration!.duration as number) : text.length / CHARS_PER_SECOND;
       if (!ok) warnings.push(`narration not generated (estimated duration ${fmt(audioDur)} s)`);
       else if (scene.narration?.generatedText !== undefined && scene.narration.generatedText.trim() !== text)
-        warnings.push('the text changed after the narration was generated — run generate_narration.py (the audio is still the old one)');
+        warnings.push('the text changed after the narration was generated — run tools/generate_narration.ts (the audio is still the old one)');
       const target = pB + audioDur + pA;
       if (mode === 'speedup') {
         factor = sum > target ? sum / target : 1;
@@ -180,7 +180,7 @@ export function computeTimeline(project: Project): Timeline {
       const spd = t.speed && t.speed > 0 ? t.speed : 1;
       const rate = spd * factor;
       if (rate > MAX_PREVIEW_SPEED + 1e-9)
-        warnings.push(`shot ${i + 1}: speed ${badgeText(rate)} too high for the preview — use speed_up.py`);
+        warnings.push(`shot ${i + 1}: speed ${badgeText(rate)} too high for the preview — use tools/speed_up.ts`);
       const baseBadge = t.displaySpeed ?? (rate >= 1.5 ? rate : null);
       calc.push({
         shot: t,

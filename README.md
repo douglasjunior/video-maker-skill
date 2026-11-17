@@ -10,8 +10,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/douglasjunior/video-maker-skill?style=flat-square&color=F97316" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Claude_Code-skill-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="Claude Code skill">
   <img src="https://img.shields.io/badge/built_with-Remotion-0B84F3?style=flat-square" alt="Built with Remotion">
-  <img src="https://img.shields.io/badge/python-%3E%3D3.9-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python >= 3.9">
-  <img src="https://img.shields.io/badge/node-%3E%3D18-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 18">
+  <img src="https://img.shields.io/badge/TypeScript-tools-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript tools">
+  <img src="https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 20">
   <img src="https://img.shields.io/badge/ffmpeg-required-007808?style=flat-square&logo=ffmpeg&logoColor=white" alt="ffmpeg required">
   <a href="https://github.com/douglasjunior/video-maker-skill/pulls"><img src="https://img.shields.io/badge/PRs-welcome-22C55E?style=flat-square" alt="PRs welcome"></a>
 </p>
@@ -97,22 +97,32 @@ Restart Claude Code and ask: **"check if my environment is ready to edit video"*
 
 | | macOS | Windows 10/11 | Linux (Ubuntu/Debian) |
 |---|---|---|---|
-| Node.js 18+ | `brew install node` | `winget install OpenJS.NodeJS.LTS` | `sudo apt install nodejs npm` |
+| Node.js 20+ | `brew install node` | `winget install OpenJS.NodeJS.LTS` | `sudo apt install nodejs npm` |
 | ffmpeg (with zscale) | `brew install ffmpeg` | `winget install Gyan.FFmpeg` | `sudo apt install ffmpeg` |
-| Python 3.9+ | `brew install python@3.12` | `winget install Python.Python.3.12` | preinstalled |
 | Claude Code | `npm install -g @anthropic-ai/claude-code` | same | same |
 
-Optional packages, each one enabling a feature:
+No Python needed. Everything else is installed **inside the project folder**. The heavier optional
+parts are npm packages that the tools install **on demand, only after you authorize it** (the tool stops and asks;
+re-running it with `--download` installs):
 
-| Package | Enables |
+| npm package (on demand) | Enables |
 |---|---|
-| `faster-whisper` | transcription (your own voice and talking-head videos) |
-| `chatterbox-tts` | free local narration |
-| `onnxruntime numpy` | person cutout (`onnxruntime-directml` on Windows with a GPU) |
-| `opencv-python-headless` | Shorts that follow the face |
-| `mediapipe opencv-python-headless` | skeleton, light trail and 3D critter in the hand |
+| `@huggingface/transformers` | transcription with a local Whisper (your own voice, talking-head videos, Chatterbox timings) |
+| `sherpa-onnx-node` + `phonemizer` | Piper, the lightweight free local narration (`sherpa-onnx-node` is also the transcription fallback when HuggingFace is blocked) |
+| `onnxruntime-node` | person cutout with RobustVideoMatting (GPU via DirectML / CoreML / CUDA when available) |
 
-The skill ships `check_environment.py`, which checks all of this and prints the exact install command for your OS.
+Body tracking (skeleton, light trail, 3D critter in the hand), the selfie cutout and Shorts that follow the face use
+MediaPipe running in a headless Chrome: Remotion's Chrome Headless Shell or a Chrome/Edge/Chromium you already
+have (`--browser PATH` or `VIDEO_MAKER_BROWSER`).
+
+Two extras still need Python 3.9+, and only if you want them:
+
+| Optional Python extra | Enables |
+|---|---|
+| `chatterbox-tts` | Chatterbox, free local narration with voice cloning (`VIDEO_MAKER_CHATTERBOX_PYTHON` picks the Python) |
+| VideoMaMa (manual install, NVIDIA GPU) | the best person cutout, non-commercial use only (`VIDEO_MAKER_VIDEOMAMA`, `VIDEO_MAKER_VIDEOMAMA_PYTHON`) |
+
+The skill ships `check_environment.mjs`, which checks all of this and prints the exact install command for your OS.
 
 ## 🎥 Your first video
 
@@ -124,7 +134,7 @@ The skill ships `check_environment.py`, which checks all of this and prints the 
 6. With the narration generated, it opens the **panel** in your browser: the Remotion Studio on the left, and **Requests**, **Scenes** and **Clips** on the right.
 7. Ask for tweaks until you like it, then click **Export video**. The file lands in `output/`.
 
-To open the panel again later, run `python3 panel/server.py` from the project folder (`py panel\server.py` on Windows).
+To open the panel again later, run `npx tsx panel/server.ts` from the project folder (same command on Windows).
 
 ## 🧩 How it works
 
@@ -133,15 +143,15 @@ skills/video-maker/
 ├── SKILL.md                 # instructions Claude follows
 ├── README.md                # setup guide
 ├── references/              # guides loaded on demand (editing, narration, styles, 3D, Shorts…)
-├── scripts/                 # create_project.py, check_environment.py, generate_test_clips.py
+├── scripts/                 # create_project.mjs, check_environment.mjs, generate_test_clips.mjs (plain Node)
 └── assets/template/         # the project copied for every new video
     ├── project.json         # the whole edit
     ├── src/                 # Remotion compositions, components and 3D scenes
-    ├── tools/               # Python tools: prepare, analyze, timeline, narrate, transcribe, render…
+    ├── tools/               # TypeScript tools (npx tsx): prepare, analyze, timeline, narrate, transcribe, render…
     └── panel/               # browser panel (Studio + chat)
 ```
 
-Every video is a separate Remotion project. Claude edits `project.json` and runs the Python tools; `tools/timeline.py` and `src/timeline.ts` use the same timing math, so the durations and warnings Claude sees match exactly what Remotion renders. React/TypeScript is only touched when a request needs a brand new effect.
+Every video is a separate Remotion project. Claude edits `project.json` and runs the TypeScript tools (`npx tsx tools/<name>.ts`); `tools/timeline.ts` imports the timing math straight from `src/timeline.ts`, so the durations and warnings Claude sees match exactly what Remotion renders. React/TypeScript is only touched when a request needs a brand new effect.
 
 A minimal scene looks like this:
 
@@ -163,8 +173,8 @@ See [`references/project-json.md`](skills/video-maker/references/project-json.md
 | Engine | Cost | Notes |
 |---|---|---|
 | **ElevenLabs** | paid (Starter plan or above for monetized channels) | most natural; set `ELEVENLABS_API_KEY` in the project's `.env`; `--estimate` shows the credits before generating |
-| **Chatterbox** | free, local | ~3 GB download the first time; fast on an NVIDIA GPU |
-| **Piper** | free, local | lightweight fallback |
+| **Chatterbox** | free, local | optional Python extra (`pip install chatterbox-tts`); ~3 GB download the first time; fast on an NVIDIA GPU |
+| **Piper** | free, local | lightweight fallback; runs in Node (`sherpa-onnx-node`, installed on first use) |
 | **Your own voice** | free | record it and Claude transcribes and syncs the captions |
 
 Set the language in `project.json`:
@@ -188,16 +198,14 @@ Each scene can override the engine and voice. Details in [`references/narration.
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. If you change the timing math, update both `tools/timeline.py` and `src/timeline.ts` and run the parity test from the template folder:
+Issues and pull requests are welcome. The timing math lives only in `src/timeline.ts` (`tools/timeline.ts` imports it). Before opening a PR, type-check the template (Remotion code, tools and panel):
 
 ```bash
 cd skills/video-maker/assets/template
-npm ci
-npx tsc --noEmit
-python3 tests/timeline_parity.py
+npm ci && npx tsc --noEmit
 ```
 
-To try the tools without your own footage, `scripts/generate_test_clips.py` creates synthetic phone clips (HEVC, VFR, rotated, HDR).
+To try the tools without your own footage, `node skills/video-maker/scripts/generate_test_clips.mjs <folder>` creates synthetic phone clips (HEVC, VFR, rotated, HDR).
 
 ## 📄 License
 

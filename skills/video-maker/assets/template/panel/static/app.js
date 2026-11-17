@@ -42,7 +42,7 @@
 
   if (!token) {
     document.body.textContent = '';
-    const p = el('p', 'no-token', 'Open the panel through the address shown in the terminal (python panel/server.py) — it carries the access key.');
+    const p = el('p', 'no-token', 'Open the panel through the address shown in the terminal (npx tsx panel/server.ts) — it carries the access key.');
     document.body.appendChild(p);
     return;
   }

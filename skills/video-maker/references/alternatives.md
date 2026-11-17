@@ -2,10 +2,10 @@
 
 For each feature: the **recommended** option (best result) and the **alternatives**, in order, for when the
 recommended one doesn't work in the user's environment (no GPU, network blocking a site, no budget, declined a download,
-install failed, Python too new/old).
+install failed, no browser for MediaPipe).
 
 How to decide:
-1. Run `python tools/check_environment.py` — the **Features** section shows what's available right now and
+1. Run `node tools/check_environment.mjs` — the **Features** section shows what's available right now and
    marks the best possible option with "← use".
 2. Recommended available → use it, without asking.
 3. Recommended unavailable → tell the user why in 1–2 lines, and offer: (a) enabling the recommended one
@@ -20,26 +20,28 @@ The narration language is `narration.language` in project.json (default `"en"`);
 | | Option | When | Enable | What's lost |
 |---|---|---|---|---|
 | ★ | **ElevenLabs** | whenever there's a key and a plan (commercial: Starter+) | key in `.env`, `narration.engine = "elevenlabs"` | — (costs credits) |
-| 2 | **Chatterbox** Multilingual | no budget; wants to clone their own voice; has a GPU (or patience) | `pip install chatterbox-tts` + models ~3 GB (`--download`), `engine = "chatterbox"` | naturalness sometimes uneven; slow on CPU |
-| 3 | **Piper** | weak PC, no GPU, no HuggingFace, needs something fast and free | `pip install piper-tts` + voice ~60 MB (`--download`), `engine = "piper"` | more robotic voice; word timing estimated (±0.15 s) |
-| 4 | **Own voice** | wants their real voice | records and runs `transcribe.py --scene ID --audio FILE` | recording time |
+| 2 | **Chatterbox** Multilingual | no budget; wants to clone their own voice; has a GPU (or patience) | optional Python extra: Python 3.9+ and `pip install chatterbox-tts` (the user installs) + models ~3 GB (`--download`), `engine = "chatterbox"` | naturalness sometimes uneven; slow on CPU |
+| 3 | **Piper** | weak PC, no GPU, no HuggingFace, needs something fast and free | `--download` installs `sherpa-onnx-node` + `phonemizer` (npm, in the project) and the voice ~60 MB (GitHub), `engine = "piper"` | more robotic voice; word timing estimated (±0.15 s) |
+| 4 | **Own voice** | wants their real voice | records and runs `transcribe.ts --scene ID --audio FILE` | recording time |
 | 5 | no narration | video with only music/text | `engine = "none"`, use titles/banners | — |
 
 ## Transcription (own voice, talking-head video, Chatterbox timings)
 
 | | Option | When | Enable |
 |---|---|---|---|
-| ★ | faster-whisper **large-v3-turbo** | default | `pip install faster-whisper` + 1.6 GB (`--download`) |
-| 2 | faster-whisper **small** | weak CPU / in a hurry | `--model small` (480 MB) |
-| 3 | **sherpa-onnx** (Whisper turbo from GitHub) | network blocks HuggingFace | `pip install sherpa-onnx`, `--engine sherpa --download` (word timing ±0.2 s) |
+| ★ | Whisper **large-v3-turbo** via transformers.js | default | `--download` installs `@huggingface/transformers` (npm, ~450 MB with onnxruntime-node, in the project) + model 1.1 GB from HuggingFace (real word timestamps) |
+| 2 | Whisper **small** via transformers.js | weak CPU / in a hurry | `--model small` (250 MB) |
+| 3 | **sherpa-onnx** (Whisper turbo from GitHub) | network blocks HuggingFace | `--engine sherpa --download` (installs `sherpa-onnx-node` ~40 MB; model 565 MB; word timing ±0.2 s) |
+
+`--engine auto` (default) uses transformers.js and falls back to sherpa if it fails.
 
 ## Person cutout (word behind the person, background swap)
 
 | | Option | When | Enable | What's lost |
 |---|---|---|---|---|
 | ★ | **VideoMaMa** (2026) | NVIDIA GPU (≥12 GB) and a **non-monetized** video | manual install (below) + `VIDEO_MAKER_VIDEOMAMA*` in `.env` | — (best hair, fingers and edges) |
-| 2 | **RobustVideoMatting** | no NVIDIA GPU, or monetized video | `pip install onnxruntime numpy` (Windows+GPU: `onnxruntime-directml`) + 15 MB; `--engine rvm` | slightly worse hair edges; slow on CPU (~7–9 min per min of video) |
-| 3 | **MediaPipe selfie** | no onnxruntime, in a hurry, medium shot | `--engine mediapipe` (`pip install mediapipe numpy`) | rough edges (halo, clipped fingers); ~1 min per min |
+| 2 | **RobustVideoMatting** | no NVIDIA GPU, or monetized video | `--download` installs `onnxruntime-node` (npm, ~310 MB, in the project; uses DirectML on Windows, CoreML on macOS, CUDA on Linux, else CPU) + the 15 MB model; `--engine rvm` | slightly worse hair edges; slow on CPU (~7–9 min per min of video) |
+| 3 | **MediaPipe selfie** | no onnxruntime-node, in a hurry, medium shot | `--engine mediapipe` (headless Chrome + 0.3 MB model, `--download`) | rough edges (halo, clipped fingers); ~1 min per min |
 | 4 | no cutout | — | use `impactWord` without a cutout (stays in front) or `infoText` | the "behind the person" effect |
 
 `--engine auto` (default) uses the first available in that order. VideoMaMa takes a guide mask from RVM (or
@@ -73,16 +75,15 @@ VIDEO_MAKER_VIDEOMAMA=C:\AI\VideoMaMa
 VIDEO_MAKER_VIDEOMAMA_PYTHON=C:\Users\you\miniconda3\envs\videomama\python.exe
 ```
 
-(or `--videomama-dir` and `--videomama-python` on the command line). Check with `check_environment.py`.
+(or `--videomama-dir` and `--videomama-python` on the command line). Check with `node tools/check_environment.mjs`.
 Without an NVIDIA GPU (Mac, regular laptop) it's not worth it: stick with RVM.
 
 ## Body tracking (skeleton, trail, critter in hand, Shorts)
 
 | | Option | When | Enable |
 |---|---|---|---|
-| ★ | MediaPipe Tasks, **heavy** | default | `pip install mediapipe opencv-python-headless numpy` + ~40 MB (`--download`) |
+| ★ | MediaPipe Tasks, **heavy** | default | runs in a headless Chrome (Remotion's, or `--browser`/`VIDEO_MAKER_BROWSER`, or the system Chrome/Edge/Chromium) + models ~40 MB (`--download`) |
 | 2 | MediaPipe Tasks, **full/lite** | weak CPU | `--model full` (2× faster) or `lite` |
-| 3 | MediaPipe **legacy 0.10.14** | network blocks Google Storage | Python 3.12 + `pip install mediapipe==0.10.14` (models inside the package) |
 
 ## 3D object in hand
 
@@ -108,8 +109,8 @@ Without an NVIDIA GPU (Mac, regular laptop) it's not worth it: stick with RVM.
 
 ## Shorts / Reels (9:16 reframing)
 
-★ body tracking (if `track_body.py` has already run) → face (OpenCV) → motion between frames (no
-dependencies) → fixed `--center`. `generate_shorts.py` picks the best available on its own and says which it used.
+★ body tracking (if `track_body.ts` has already run) → face (MediaPipe BlazeFace, in the headless Chrome, 0.2 MB model) → motion between frames (no
+dependencies) → fixed `--center`. `generate_shorts.ts` picks the best available on its own and says which it used.
 
 ## Fonts
 
@@ -118,10 +119,10 @@ dependencies) → fixed `--center`. `generate_shorts.py` picks the best availabl
 
 ## Panel / Claude
 
-★ panel (`python panel/server.py`) with Claude Code → no panel: Claude Code in the terminal + `npx remotion studio`
+★ panel (`npx tsx panel/server.ts`) with Claude Code → no panel: Claude Code in the terminal + `npx remotion studio`
 in the browser (same result, without the built-in chat).
 
 ## Music and sound effects
 
 ★ the user's own music (YouTube Audio Library, Pixabay Music) → no music. Sound effects: ★ synthesized CC0
-library (`generate_sfx.py`) → recorded CC0 sounds (freesound.org, CC0 filter) in `public/sfx/`.
+library (`generate_sfx.ts`) → recorded CC0 sounds (freesound.org, CC0 filter) in `public/sfx/`.

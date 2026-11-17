@@ -89,7 +89,7 @@ Register it: in `registry.tsx` import it and add `ExplodedView,` to the `SCENES_
 
 ## Problems
 
-- **Black 3D render or WebGL error**: `python tools/render.py --gl swangle` (CPU, always works;
+- **Black 3D render or WebGL error**: `npx tsx tools/render.ts --gl swangle` (CPU, always works;
   ~2–3× slower). `remotion.config.ts` uses `angle` (GPU) by default.
 - **Model doesn't show up**: check the file name; a red cube = loading error (see the Studio console).
 - **Preview flickers differently from the render**: something is animating outside `useCurrentFrame()`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VideoMaMa worker — runs INSIDE VideoMaMa's Python environment (torch + diffusers + CUDA).
 
-Called by cut_out_person.py (engine "videomama"); don't use it directly. Reads frames and masks (PNG) from two
+Called by tools/cut_out_person.ts (engine "videomama"); don't use it directly. Reads frames and masks (PNG) from two
 folders, processes them in windows of N frames with overlap (linear blend at the seams) and writes the alpha
 (grayscale PNG) to another folder, with the same name as the frame.
 

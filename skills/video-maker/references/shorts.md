@@ -12,14 +12,15 @@ reach favors ≤ 60–90 s; TikTok up to 10 min. Use `--max`.
 ## Generate
 
 ```
-python tools/generate_shorts.py --id battery --scenes test closing --hook "This UPS *lasts 4 hours*"
-python tools/generate_shorts.py --id tip --start 2:10 --end 2:55 --hook "Don't wire the converter *like this*"
-python tools/render.py --composition Short-battery
+npx tsx tools/generate_shorts.ts --id battery --scenes test closing --hook "This UPS *lasts 4 hours*"
+npx tsx tools/generate_shorts.ts --id tip --start 2:10 --end 2:55 --hook "Don't wire the converter *like this*"
+npx tsx tools/render.ts --composition Short-battery
 ```
 
 What happens:
-- The 16:9 frame is scaled up to a height of 1920 and "panned" sideways following the action: face (if
-  `opencv-python` is installed) or the center of motion between frames. The path is smoothed
+- The 16:9 frame is scaled up to a height of 1920 and "panned" sideways following the action: body tracking
+  (if `track_body.ts` already ran on the clip), else the face (MediaPipe BlazeFace in the headless Chrome; its
+  0.2 MB model is only downloaded with `--download`), else the center of motion between frames, else `--center`. The path is smoothed
   (at most ~22% of the width per second) so it doesn't jerk.
 - The long video's captions go away and **big** captions come in, 1–3 words at a time, with the current word in
   a yellow box.
@@ -32,6 +33,6 @@ What happens:
 - Wrong crop in a segment: edit the `reframe` points (t in s from the start of the short) or run with
   `--center 0.4` for a fixed center.
 - Segment with a vertical clip (`contain`): the short takes the center — usually already fine.
-- Whole project vertical (create_project.py `--vertical`): no need for `generate_shorts`, every
+- Whole project vertical (create_project.mjs `--vertical`): no need for `generate_shorts`, every
   component adapts to 9:16.
 - For a short with its own narration, different from the long video, create a separate vertical project.

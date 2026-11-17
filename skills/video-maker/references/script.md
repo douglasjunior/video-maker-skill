@@ -50,4 +50,4 @@ Good:
 ## Before generating the narration
 
 - Show the user the whole script (ElevenLabs costs credits). Point out what's in `notes`.
-- Run `generate_narration.py --estimate` and report characters/credits.
+- Run `generate_narration.ts --estimate` and report characters/credits.
