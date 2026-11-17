@@ -17,8 +17,8 @@
 </p>
 
 <p align="center">
-  <a href="#-install"><b>Install</b></a> ·
   <a href="#-why-video-maker">Why</a> ·
+  <a href="#-install"><b>Install</b></a> ·
   <a href="#-features">Features</a> ·
   <a href="#-requirements">Requirements</a> ·
   <a href="#-your-first-video">First video</a> ·
@@ -28,6 +28,17 @@
 </p>
 
 ---
+
+## 💡 Why Video Maker?
+
+Editing a build video takes longer than building the thing. You come back from the workbench with 30 to 90 minutes of phone footage, mostly silent, often vertical, HDR and with a variable frame rate, and turning that into a watchable video eats a weekend. **Video Maker aims for less than an hour per video, almost all of it reviewing.**
+
+- 🎬 **It watches the footage for you.** Clips are converted, sampled into contact sheets and motion curves, so Claude knows where the action is before it cuts anything.
+- ✍️ **Script and narration included.** It writes the script from what it saw (and asks instead of inventing facts), then narrates it with ElevenLabs, Chatterbox (free, local), Piper or your own voice.
+- 📝 **One file is the whole edit.** Everything lives in `project.json` (scenes → shots → narration → overlays). Remotion reads it and the Studio reloads on every change, so tweaks are fast and diffable.
+- 💬 **Ask for changes in plain words.** "Make scene 3 shorter and highlight the battery." The browser panel puts the Remotion Studio next to a chat, a scene list and a clip browser.
+- 🔒 **Nothing happens behind your back.** No dependency, browser or AI model is downloaded without asking first, and your raw footage is never modified.
+- 🌍 **Any language.** Narration and transcription follow `narration.language` in `project.json` (default `en`), and Claude answers in the language you write in.
 
 ## 🚀 Install
 
@@ -67,17 +78,6 @@ cp -R video-maker-skill/skills/video-maker ~/.claude/skills/
 </details>
 
 Restart Claude Code and ask: **"check if my environment is ready to edit video"**.
-
-## 💡 Why Video Maker?
-
-Editing a build video takes longer than building the thing. You come back from the workbench with 30 to 90 minutes of phone footage, mostly silent, often vertical, HDR and with a variable frame rate, and turning that into a watchable video eats a weekend. **Video Maker aims for less than an hour per video, almost all of it reviewing.**
-
-- 🎬 **It watches the footage for you.** Clips are converted, sampled into contact sheets and motion curves, so Claude knows where the action is before it cuts anything.
-- ✍️ **Script and narration included.** It writes the script from what it saw (and asks instead of inventing facts), then narrates it with ElevenLabs, Chatterbox (free, local), Piper or your own voice.
-- 📝 **One file is the whole edit.** Everything lives in `project.json` (scenes → shots → narration → overlays). Remotion reads it and the Studio reloads on every change, so tweaks are fast and diffable.
-- 💬 **Ask for changes in plain words.** "Make scene 3 shorter and highlight the battery." The browser panel puts the Remotion Studio next to a chat, a scene list and a clip browser.
-- 🔒 **Nothing happens behind your back.** No dependency, browser or AI model is downloaded without asking first, and your raw footage is never modified.
-- 🌍 **Any language.** Narration and transcription follow `narration.language` in `project.json` (default `en`), and Claude answers in the language you write in.
 
 ## ✨ Features
 
