@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/banner.pt-BR.svg" alt="Video Maker: gravações do celular, da câmera ou da tela entram em uma linha do tempo e saem como vídeo para o YouTube e Shorts." width="100%">
+  <img src=".github/assets/banner.pt-BR.svg" alt="Video Maker, o editor de vídeo dentro do seu agente de IA: uma linha do tempo com cenas, textos, voz e música." width="100%">
 </p>
 
 <h3 align="center">Peça um vídeo como você pediria a uma pessoa.</h3>

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/banner.svg" alt="Video Maker: recordings from the phone, the camera or the screen go into a timeline and come out as a video for YouTube and Shorts." width="100%">
+  <img src=".github/assets/banner.svg" alt="Video Maker, the video editor inside your AI agent: a timeline with scenes, texts, voice and music." width="100%">
 </p>
 
 <h3 align="center">Ask for a video the way you would ask a person.</h3>
