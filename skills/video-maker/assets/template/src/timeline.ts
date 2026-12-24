@@ -1,4 +1,4 @@
-// Single source of the timing rule: tools/timeline.ts imports it, so the CLI and Remotion always agree.
+// Single source of the timing rule: tools/timeline.ts imports it, so the CLI and the render always agree.
 // Pure function: project.json → frames. No React here.
 
 import type {ListItem, Project, Scene, Shot, Overlay, Word} from './types';
@@ -9,6 +9,19 @@ export const CHARS_PER_SECOND = 15;
 export const MAX_PREVIEW_SPEED = 8;
 export const MAX_ZOOM = 1.35;
 export const MISSING_IMAGE_THRESHOLD = 0.1; // s
+/** share of the clips' own sound left while the narration speaks */
+export const ORIGINAL_UNDER_SPEECH = 0.35;
+export const DUCK_RAMP = 0.5; // s
+/** text that stays less than this on screen can't be read */
+export const MIN_READING = 1.2; // s
+/** a pause up to this long between sentences keeps the music down */
+export const HOLD_DUCK = 2; // s
+/** a riser starts this much earlier, so that it ends ON the moment it announces */
+export const RISER_LEAD = 1.2; // s
+/** Length of the library effects (public/sfx), in seconds. */
+export const SOUND_SECONDS: Record<string, number> = {whoosh: 0.7, pop: 0.18, click: 0.06, riser: 1.24, ding: 1.4, 'swoosh-short': 0.3};
+/** a cut anchored to a word lands slightly before it: the image leads, the voice follows */
+export const CUT_LEAD = 0.1; // s
 
 export type ShotCalc = {
   shot: Shot;
@@ -23,6 +36,8 @@ export type ShotCalc = {
   /** badge number (null = no badge) */
   badge: number | null;
   volume: number;
+  /** volume while the narration speaks */
+  volumeUnderSpeech: number;
   /** frozen-frame segment (missing image) */
   frozen: boolean;
   /** frame (local to the shot) to freeze when `frozen` */
@@ -38,6 +53,10 @@ export type OverlayCalc = {
   from: number;
   frames: number;
   items?: ItemCalc[];
+  /** for animation: named moments, in frames relative to the overlay start */
+  cues?: Record<string, number>;
+  /** for clip: the footage to draw */
+  shot?: ShotCalc;
   /** for impactWord: person cutout aligned with the shot underneath */
   cutout?: {src: string; initialCut: number; rate: number; shot: ShotCalc} | null;
 };
@@ -65,17 +84,25 @@ export type Timeline = {
   scenes: SceneCalc[];
   /** intervals with speech [start, end) in absolute frames — used for music ducking */
   speech: [number, number][];
+  /** speech recorded in the clips themselves; the rest of `speech` is narration */
+  clipSpeech: [number, number][];
   warnings: string[];
 };
+
+/** Composition ids, shared by src/compositions.tsx and the tools. `edit` is '' for the main video. */
+const slug = (name: string) => name.replace(/[^a-zA-Z0-9]+/g, '-');
+export const compositionId = (edit: string): string => (edit ? `Short-${slug(edit)}` : 'Video');
+/** One scene alone: tools/render.ts caches each of them, and in the Studio it opens much faster. */
+export const sceneCompositionId = (edit: string, scn: SceneCalc): string => `${compositionId(edit)}--${scn.index + 1}-${slug(scn.scene.id)}`;
 
 export const roundHalf = (x: number) => Math.floor(x + 0.5);
 
 export const normalize = (s: string) =>
   s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/\p{Mn}/gu, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
 /** Finds the first occurrence of `target` (one or more words) and returns the index of the first word. */
@@ -102,6 +129,8 @@ export const findWord = (words: Word[], target: string): number => {
   return -1;
 };
 
+const READ = new Set<Overlay['type']>(['title', 'infoText', 'list', 'hook', 'highlight', 'animation']);
+
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 
 export const badgeText = (v: number) => (v >= 10 || Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}×` : `${fmt(v)}×`);
@@ -111,8 +140,10 @@ export function computeTimeline(project: Project): Timeline {
   const padBeforeProj = project.narration?.padBefore ?? PAD_BEFORE;
   const padAfterProj = project.narration?.padAfter ?? PAD_AFTER;
   const defaultAudio = project.originalAudio ?? 0;
+  const underSpeech = project.originalAudioUnderSpeech ?? ORIGINAL_UNDER_SPEECH;
   const scenes: SceneCalc[] = [];
-  const speech: [number, number][] = [];
+  const narrated: [number, number][] = [];
+  const clipSpeech: [number, number][] = [];
   const generalWarnings: string[] = [];
   const ids = new Set<string>();
   let cursor = 0;
@@ -168,11 +199,56 @@ export function computeTimeline(project: Project): Timeline {
     }
     const frames = Math.max(1, roundHalf(duration * fps));
 
+    // ---- words (captions)
+    let words: Word[] = [];
+    if (text && narr && !narr.estimated && scene.narration?.words?.length) {
+      words = scene.narration.words.map((w) => ({t: w.t, s: w.s + pB, e: w.e + pB}));
+    } else if (text && narr) {
+      // narration not generated yet: estimated times (proportional to length) so the preview makes sense
+      words = estimateWords(text, narr.frames / fps).map((w) => ({t: w.t, s: w.s + pB, e: w.e + pB}));
+    } else if (scene.captions?.length) {
+      words = scene.captions;
+    }
+
+    // ---- moments: seconds from the start of the scene, or the word where they happen
+    const resolve = (at: number | undefined, onWord: string | undefined, label: string, offset = 0): number => {
+      if (onWord) {
+        const k = findWord(words, onWord);
+        if (k >= 0) return Math.max(0, words[k].s + offset);
+        warnings.push(`${label}: word "${onWord}" not found in the speech`);
+      }
+      return at ?? 0;
+    };
+
     // ---- shots
     const calc: ShotCalc[] = [];
+    // `onWord` on a shot: the cut lands on that word; the previous shot is trimmed (or frozen) to reach it
+    const cutAt = shots.map((t, i) => {
+      if (!t.onWord || i === 0) return null;
+      if (mode !== 'cut') {
+        warnings.push(`shot ${i + 1}: "onWord" only works in scenes with mode "cut"`);
+        return null;
+      }
+      const k = findWord(words, t.onWord);
+      if (k < 0) {
+        warnings.push(`shot ${i + 1}: word "${t.onWord}" not found in the speech`);
+        return null;
+      }
+      return Math.max(0, words[k].s + (t.offset ?? 0) - CUT_LEAD);
+    });
     let t0 = 0;
     shots.forEach((t, i) => {
-      const d = natural[i] / factor;
+      const cut = cutAt[i];
+      if (cut !== null) {
+        const prev = calc[calc.length - 1];
+        if (cut - t0 > MISSING_IMAGE_THRESHOLD) warnings.push(`shot ${i}: ${fmt(cut - t0)} s short of the word "${t.onWord}" (last frame frozen)`);
+        if (t0 - cut > MISSING_IMAGE_THRESHOLD) warnings.push(`shot ${i + 1}: "${t.onWord}" is said ${fmt(t0 - cut)} s before the previous shots end`);
+        const gapFrom = prev ? prev.from + prev.frames : 0;
+        const gapFrames = roundHalf(cut * fps) - gapFrom;
+        if (prev && gapFrames > 0) calc.push({...prev, from: gapFrom, frames: gapFrames, frozen: true, frozenFrame: prev.frames - 1, badge: null, volume: 0});
+        t0 = Math.max(cut, t0);
+      }
+      const d = Math.min(natural[i] / factor, Math.max(0, (cutAt[i + 1] ?? Infinity) - t0));
       const from = roundHalf(t0 * fps);
       const to = Math.min(frames, roundHalf((t0 + d) * fps));
       t0 += d;
@@ -181,6 +257,7 @@ export function computeTimeline(project: Project): Timeline {
       const rate = spd * factor;
       if (rate > MAX_PREVIEW_SPEED + 1e-9)
         warnings.push(`shot ${i + 1}: speed ${badgeText(rate)} too high for the preview — use tools/speed_up.ts`);
+      const volume = t.volume ?? (rate > 1.2 ? 0 : defaultAudio);
       const baseBadge = t.displaySpeed ?? (rate >= 1.5 ? rate : null);
       calc.push({
         shot: t,
@@ -190,12 +267,13 @@ export function computeTimeline(project: Project): Timeline {
         rate,
         initialCut: roundHalf(t.start * fps),
         badge: baseBadge,
-        volume: t.volume ?? (rate > 1.2 ? 0 : defaultAudio),
+        volume,
+        volumeUnderSpeech: volume * underSpeech,
         frozen: false,
         frozenFrame: 0,
       });
     });
-    if (mode === 'cut' && sum > duration + MISSING_IMAGE_THRESHOLD)
+    if (mode === 'cut' && cutAt.every((x) => x === null) && sum > duration + MISSING_IMAGE_THRESHOLD)
       warnings.push(`cut mode: ${fmt(sum - duration)} s of footage left out`);
 
     const last = calc[calc.length - 1];
@@ -210,39 +288,42 @@ export function computeTimeline(project: Project): Timeline {
       }
     }
 
-    // ---- words (captions)
-    let words: Word[] = [];
-    if (text && narr && !narr.estimated && scene.narration?.words?.length) {
-      words = scene.narration.words.map((w) => ({t: w.t, s: w.s + pB, e: w.e + pB}));
-    } else if (text && narr) {
-      // narration not generated yet: estimated times (proportional to length) so the preview makes sense
-      words = estimateWords(text, narr.frames / fps).map((w) => ({t: w.t, s: w.s + pB, e: w.e + pB}));
-    } else if (scene.captions?.length) {
-      words = scene.captions;
-    }
-
     // ---- overlays
-    const resolve = (at: number | undefined, onWord: string | undefined, label: string): number => {
-      if (onWord) {
-        const k = findWord(words, onWord);
-        if (k >= 0) return words[k].s;
-        warnings.push(`${label}: word "${onWord}" not found in the speech`);
-      }
-      return at ?? 0;
-    };
     const overlays: OverlayCalc[] = [];
     (scene.overlays ?? []).forEach((overlay, k) => {
       const label = `overlay ${k + 1} (${overlay.type})`;
-      const start = resolve(overlay.at, overlay.onWord, label);
+      const start = resolve(overlay.at, overlay.onWord, label, overlay.offset);
       const from = Math.min(frames - 1, Math.max(0, roundHalf(start * fps)));
-      const dur = overlay.duration !== undefined ? roundHalf(overlay.duration * fps) : frames - from;
+      const footage = overlay.type === 'clip' ? (overlay.end - overlay.start) / (overlay.speed || 1) : Infinity;
+      if (!(footage > 0)) warnings.push(`${label}: end is not greater than start`);
+      if (footage < (overlay.duration ?? 0) - MISSING_IMAGE_THRESHOLD) warnings.push(`${label}: only ${fmt(footage)} s of footage for ${fmt(overlay.duration!)} s`);
+      const wanted = Math.min(overlay.duration ?? Infinity, footage);
+      const dur = Number.isFinite(wanted) ? roundHalf(wanted * fps) : frames - from;
       const q = Math.max(1, Math.min(frames - from, dur));
+      if (Number.isFinite(wanted) && (dur - q) / fps > 0.3) warnings.push(`${label}: the scene ends ${fmt((dur - q) / fps)} s before it does`);
+      if (READ.has(overlay.type) && q / fps < MIN_READING) warnings.push(`${label}: only ${fmt(q / fps)} s on screen, too short to read`);
       const oc: OverlayCalc = {overlay, index: k, from, frames: q};
+      if (overlay.type === 'clip') {
+        const rate = overlay.speed || 1;
+        const volume = overlay.volume ?? 0;
+        if (rate > MAX_PREVIEW_SPEED) warnings.push(`${label}: speed ${badgeText(rate)} too high for the preview — use tools/speed_up.ts`);
+        oc.shot = {
+          shot: overlay, index: k, from, frames: q, rate, initialCut: roundHalf(overlay.start * fps), badge: overlay.displaySpeed ?? (rate >= 1.5 ? rate : null),
+          volume, volumeUnderSpeech: volume, frozen: false, frozenFrame: 0,
+        };
+      }
       if (overlay.type === 'list') {
         oc.items = overlay.items.map((it, j) => {
           const tIt = it.at !== undefined || it.onWord ? resolve(it.at, it.onWord, `${label} item ${j + 1}`) : start + 0.6 * (j + 1);
           return {...it, frame: Math.max(0, roundHalf(tIt * fps) - from)};
         });
+      }
+      if (overlay.type === 'animation' && overlay.cues) {
+        oc.cues = {};
+        for (const [name, moment] of Object.entries(overlay.cues)) {
+          const at = typeof moment === 'number' ? start + moment : resolve(start, moment, `${label} cue "${name}"`);
+          oc.cues[name] = Math.max(0, roundHalf(at * fps) - from);
+        }
       }
       if (overlay.type === 'impactWord') {
         const base = calc.find((sc) => !sc.frozen && from >= sc.from && from < sc.from + sc.frames);
@@ -261,9 +342,22 @@ export function computeTimeline(project: Project): Timeline {
       overlays.push(oc);
     });
 
+    // ---- two texts in the same place at the same time
+    const place = (o: Overlay): string | null => {
+      if (o.type === 'infoText') return `strip ${o.side ?? 'left'}`;
+      if (o.type === 'title') return o.style === 'chapter' ? 'strip left' : 'center';
+      if (o.type === 'hook') return 'center';
+      return o.type === 'list' ? `list ${o.side ?? 'right'}` : null;
+    };
+    overlays.forEach((b, j) => {
+      const a = overlays.slice(0, j).find((x) => place(x.overlay) && place(x.overlay) === place(b.overlay) && x.from < b.from + b.frames && b.from < x.from + x.frames);
+      if (a) warnings.push(`overlay ${b.index + 1} (${b.overlay.type}) is drawn over overlay ${a.index + 1} (${a.overlay.type}): give one of them a shorter duration`);
+    });
+
     // ---- speech intervals (ducking)
-    if (narr) speech.push([cursor + narr.from, cursor + narr.from + narr.frames]);
-    else if (scene.captions?.length) {
+    if (narr) {
+      narrated.push([cursor + narr.from, cursor + narr.from + narr.frames]);
+    } else if (scene.captions?.length) {
       let a = -1;
       let b = -1;
       for (const w of scene.captions) {
@@ -274,12 +368,12 @@ export function computeTimeline(project: Project): Timeline {
           b = we;
         } else if (ws - b < roundHalf(0.6 * fps)) b = Math.max(b, we);
         else {
-          speech.push([a, b]);
+          clipSpeech.push([a, b]);
           a = ws;
           b = we;
         }
       }
-      if (a >= 0) speech.push([a, Math.min(b, cursor + frames)]);
+      if (a >= 0) clipSpeech.push([a, Math.min(b, cursor + frames)]);
     }
 
     scenes.push({scene, index, start: cursor, frames, factor, mode, narration: narr, shots: calc, overlays, words, warnings});
@@ -293,7 +387,8 @@ export function computeTimeline(project: Project): Timeline {
     height: project.format.height,
     total: Math.max(1, cursor),
     scenes,
-    speech,
+    speech: joinSpeech([...narrated, ...clipSpeech], fps),
+    clipSpeech,
     warnings: generalWarnings,
   };
 }
@@ -313,12 +408,23 @@ export function estimateWords(text: string, duration: number): Word[] {
 
 function hasFullVisual(scene: Scene): boolean {
   return (scene.overlays ?? []).some(
-    (o) => (o.type === 'scene3d' && (o.screen ?? 'full') === 'full') || (o.type === 'image' && (o.position ?? 'full') === 'full') || (o.type === 'title' && o.style !== 'chapter'),
+    (o) => ((o.type === 'scene3d' || o.type === 'animation') && (o.screen ?? 'full') === 'full') || (o.type === 'image' && (o.position ?? 'full') === 'full') || (o.type === 'title' && o.style !== 'chapter'),
   );
 }
 
-/** Music volume at a frame: ducks with a smooth ramp near the segments with speech. */
-export function musicVolume(frame: number, speech: [number, number][], fps: number, high: number, low: number, rampS: number): number {
+/** Joins stretches of speech with a short pause in between: the music must not come up at every breath. */
+export function joinSpeech(speech: [number, number][], fps: number): [number, number][] {
+  const joined: [number, number][] = [];
+  for (const [a, b] of [...speech].sort((x, y) => x[0] - y[0])) {
+    const last = joined[joined.length - 1];
+    if (last && a - last[1] <= HOLD_DUCK * fps) last[1] = Math.max(last[1], b);
+    else joined.push([a, b]);
+  }
+  return joined;
+}
+
+/** Volume at a frame: goes from `high` to `low` with a smooth ramp near the segments with speech. */
+export function duckedVolume(frame: number, speech: [number, number][], fps: number, high: number, low: number, rampS: number): number {
   const ramp = Math.max(1, rampS * fps);
   let dist = Infinity;
   for (const [a, b] of speech) {

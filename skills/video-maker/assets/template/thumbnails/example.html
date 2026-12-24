@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- A thumbnail is a page: copy this file, change it, and run: node --import tsx tools/thumbnail.ts
+     Draw for 1280×720 (shorts: change data-size below and the body to 1080×1920); it is exported at the largest size accepted.
+     Keep the bottom right corner free: the platform puts the duration there. -->
+<html data-size="1280x720">
+  <meta charset="utf-8" />
+  <style>
+    @font-face { font-family: Barlow; font-weight: 900; src: url(../public/fonts/barlow-condensed-latin-900-normal.woff2); }
+    * { box-sizing: border-box; margin: 0; }
+    body { width: 1280px; height: 720px; overflow: hidden; background: #1d2024; color: #f4f1ea; font: 900 150px/0.9 Barlow, sans-serif; }
+    /* picture: a frame of the video (node --import tsx tools/thumbnail.ts --frame 1:23), a photo, a render… */
+    .picture { position: absolute; inset: 0 0 0 46%; background: #3a4047 center / cover; }
+    .text { position: absolute; left: 60px; top: 50%; width: 62%; transform: translateY(-50%); text-transform: uppercase; text-shadow: 0 6px 24px #000a; }
+    .text em { font-style: normal; color: #ffc21a; }
+  </style>
+  <div class="picture"></div>
+  <div class="text">Three<br /><em>words</em><br />at most</div>
+</html>

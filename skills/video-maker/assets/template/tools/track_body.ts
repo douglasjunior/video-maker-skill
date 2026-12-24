@@ -1,6 +1,6 @@
 /**
  * Tracks the body (33 points) and the hands (21 points each) frame by frame → public/tracking/<clip>.json.
- * Port of track_body.py. Run: npx tsx tools/track_body.ts --help
+ * Port of track_body.py. Run: node --import tsx tools/track_body.ts --help
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +16,7 @@ const HELP = `Tracks the body (33 points) and the hands (21 points each) frame b
 Used by the "skeleton", "trail" and "objectInHand" overlays (3D critter in the palm of the hand).
 
 Engine: MediaPipe Tasks (Google, Apache 2.0) — PoseLandmarker + HandLandmarker running on CPU (WebAssembly)
-inside a headless Chrome (Remotion's Chrome Headless Shell or the system Chrome/Edge/Chromium).
+inside a headless Chrome (the render's headless Chromium or the system Chrome/Edge/Chromium).
 Short gaps are interpolated and a One Euro filter removes the jitter without lagging fast motion.
 (The Python-only "legacy" engine, mp.solutions.holistic, no longer exists.)
 
@@ -26,8 +26,8 @@ Downloads: the first time, the models (~40 MB) are only downloaded with --downlo
 Without authorization the tool stops with exit code 3 and says what is missing.
 
 Usage:
-  npx tsx tools/track_body.ts clips/IMG_0042.mp4
-  npx tsx tools/track_body.ts clips/IMG_0042.mp4 --start 10 --end 25 --model heavy
+  node --import tsx tools/track_body.ts clips/IMG_0042.mp4
+  node --import tsx tools/track_body.ts clips/IMG_0042.mp4 --start 10 --end 25 --model heavy
 Time: ~10–30 frames/s on a modern CPU for 1080p (pose + hands).
 
 Options:
@@ -39,7 +39,7 @@ Options:
                         pose: heavy (default) is the most accurate; full is ~2× faster
   --download            authorizes downloading the missing models (only after the user agrees)
   --width N             width used for detection (the points are normalized), default 960
-  --browser PATH        Chrome/Edge/Chromium to run MediaPipe (default: VIDEO_MAKER_BROWSER, Remotion's, system)
+  --browser PATH        Chrome/Edge/Chromium to run MediaPipe (default: VIDEO_MAKER_BROWSER, the render's, system)
   -h, --help            show this help`;
 
 const POSE_URL = (m: string) =>

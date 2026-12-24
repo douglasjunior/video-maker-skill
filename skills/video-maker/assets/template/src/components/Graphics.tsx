@@ -1,8 +1,8 @@
 import React from 'react';
-import {AbsoluteFill, Easing, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Easing, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'freemotion';
 import type {ItemCalc} from '../timeline';
 import {useVisual} from '../context';
-import {colors, font} from '../theme';
+import {colors, font, translucent} from '../theme';
 import {MarkedText, useExitFade} from './Texts';
 
 // ---------------------------------------------------------------- Highlight (dims around and circles a point)
@@ -121,7 +121,7 @@ export const List: React.FC<{title?: string; items: ItemCalc[]; side?: 'left' | 
     >
       <div
         style={{
-          background: 'rgba(29,32,36,0.9)',
+          background: translucent(colors.graphite, 0.9),
           borderTop: `${8 * k}px solid ${accent}`,
           padding: `${24 * k}px ${34 * k}px ${28 * k}px`,
           minWidth: 560 * k,

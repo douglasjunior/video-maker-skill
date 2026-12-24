@@ -1,0 +1,11 @@
+{
+  "name": "video-maker",
+  "displayName": "Video Maker",
+  "version": "1.0.0",
+  "description": "Your video editor and producer: edits footage, records the screen, narrates, animates, checks the result, makes Shorts and prepares the YouTube upload.",
+  "author": {"name": "Douglas Nassif Roma Junior", "url": "https://github.com/douglasjunior"},
+  "homepage": "https://github.com/douglasjunior/video-maker-skill",
+  "repository": "https://github.com/douglasjunior/video-maker-skill",
+  "license": "MIT",
+  "keywords": ["video", "video-editing", "shorts", "narration", "captions", "youtube", "screen-recording"]
+}

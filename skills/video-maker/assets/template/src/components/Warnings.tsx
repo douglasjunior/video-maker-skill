@@ -1,10 +1,10 @@
 import React from 'react';
-import {AbsoluteFill, getRemotionEnvironment} from 'remotion';
+import {AbsoluteFill, getEnvironment} from 'freemotion';
 import {colors, font} from '../theme';
 
 /** Warnings in red — shown ONLY in the Studio, never in the rendered video. */
 export const Warnings: React.FC<{title: string; warnings: string[]}> = ({title, warnings}) => {
-  if (!getRemotionEnvironment().isStudio || warnings.length === 0) return null;
+  if (!getEnvironment().isStudio || warnings.length === 0) return null;
   return (
     <AbsoluteFill style={{pointerEvents: 'none', alignItems: 'flex-start', justifyContent: 'flex-start', padding: 24}}>
       <div

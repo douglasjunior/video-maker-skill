@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const HELP = `Checks whether this machine has everything needed to edit with video-maker and says how to install what is missing.
 
-Required: Node.js 20+ (npm/npx), ffmpeg + ffprobe (preferably with the zscale filter).
-Recommended: Claude Code (for the panel), a Chrome/Chromium browser (MediaPipe tracking, render).
+Required: Node.js 20.19+ or 22.12+ (npm/npx), ffmpeg 6+ and ffprobe.
+Recommended: a Chrome/Chromium browser (MediaPipe tracking, render).
 Optional npm packages, installed on demand by the tools (with authorization): @huggingface/transformers
 (transcription), sherpa-onnx-node + phonemizer (Piper voice, fallback transcription), onnxruntime-node (person cutout). Optional Python 3.9+: only for the Chatterbox / VideoMaMa extras.
 
@@ -57,24 +57,22 @@ function linuxPackageManager() {
 }
 
 function installHint(item) {
-  const claude = 'npm install -g @anthropic-ai/claude-code   (or the installer at claude.com/claude-code)';
   const table = {
     node: { win: 'winget install OpenJS.NodeJS.LTS', mac: 'brew install node',
-      apt: 'sudo apt install nodejs npm  (or https://nodejs.org for the LTS version — needs 20+)', dnf: 'sudo dnf install nodejs',
+      apt: 'the LTS from https://nodejs.org/en/download (the one of apt is usually too old)', dnf: 'sudo dnf install nodejs',
       pacman: 'sudo pacman -S nodejs npm', zypper: 'sudo zypper install nodejs' },
-    ffmpeg: { win: 'winget install Gyan.FFmpeg   (full build, already has zscale)', mac: 'brew install ffmpeg',
+    ffmpeg: { win: 'winget install Gyan.FFmpeg', mac: 'brew install ffmpeg',
       apt: 'sudo apt install ffmpeg', dnf: 'sudo dnf install ffmpeg  (enable RPM Fusion)',
       pacman: 'sudo pacman -S ffmpeg', zypper: 'sudo zypper install ffmpeg-7' },
     python: { win: 'winget install Python.Python.3.12', mac: 'brew install python@3.12',
       apt: 'sudo apt install python3 python3-pip', dnf: 'sudo dnf install python3 python3-pip',
       pacman: 'sudo pacman -S python python-pip', zypper: 'sudo zypper install python3' },
-    claude: { win: claude, mac: claude, apt: claude, dnf: claude, pacman: claude, zypper: claude },
-    browser: { win: 'winget install Google.Chrome   (or, in the project: npx remotion browser ensure)',
-      mac: 'brew install --cask google-chrome   (or, in the project: npx remotion browser ensure)',
-      apt: 'sudo apt install chromium   (or, in the project: npx remotion browser ensure)',
-      dnf: 'sudo dnf install chromium   (or, in the project: npx remotion browser ensure)',
-      pacman: 'sudo pacman -S chromium   (or, in the project: npx remotion browser ensure)',
-      zypper: 'sudo zypper install chromium   (or, in the project: npx remotion browser ensure)' },
+    browser: { win: 'winget install Google.Chrome   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
+      mac: 'brew install --cask google-chrome   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
+      apt: 'sudo apt install chromium   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
+      dnf: 'sudo dnf install chromium   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
+      pacman: 'sudo pacman -S chromium   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
+      zypper: 'sudo zypper install chromium   (or, in the project: node --import tsx tools/render.ts --prepare-browser)' },
   };
   const key = WINDOWS ? 'win' : (MAC ? 'mac' : linuxPackageManager());
   return table[item][key];
@@ -166,14 +164,15 @@ function findFile(dir, names, depth) {
   return null;
 }
 
-/** Browser for MediaPipe (tools/vision.ts) and Remotion: same search order as the tools. */
+/** Browser for MediaPipe (tools/vision.ts) and the render: same search order as the tools. */
 function browser() {
   const env = process.env.VIDEO_MAKER_BROWSER;
   if (env && fs.existsSync(env)) return { path: env, source: 'VIDEO_MAKER_BROWSER' };
-  for (const d of projectDirs()) {
-    const f = findFile(path.join(d, 'node_modules', '.remotion'), ['chrome-headless-shell', 'chrome-headless-shell.exe'], 4);
-    if (f) return { path: f, source: "Remotion's Chrome Headless Shell" };
-  }
+  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || (MAC ? path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright')
+    : WINDOWS ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ms-playwright')
+      : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'ms-playwright'));
+  const shell = findFile(cache, ['chrome-headless-shell', 'chrome-headless-shell.exe', 'headless_shell', 'headless_shell.exe'], 3);
+  if (shell) return { path: shell, source: 'render browser' };
   const candidates = [];
   if (WINDOWS) {
     for (const base of [process.env['PROGRAMFILES'], process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA]) {
@@ -216,6 +215,23 @@ function pythonHas(py, mod) {
   return !!out && out.trim().endsWith('yes');
 }
 
+/** What tools/record_screen.ts can use here. */
+function screenFeatures(ffmpegVersion) {
+  const obs = ['OBS Studio with --obs', !!which('obs') || fs.existsSync(WINDOWS ? path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'obs-studio') : '/Applications/OBS.app'), 'https://obsproject.com'];
+  if (MAC) {
+    return [['screen or window, with sound (macOS 15+)', parseInt(os.release(), 10) >= 24 && !!run(['xcode-select', '-p']), 'xcode-select --install; then allow Screen Recording in System Settings'], obs];
+  }
+  if (WINDOWS) {
+    const newEnough = !!ffmpegVersion && (ffmpegVersion[0] > 8 || (ffmpegVersion[0] === 8 && ffmpegVersion[1] >= 1));
+    return [['screen or window, without sound (ffmpeg 8.1+)', newEnough, installHint('ffmpeg')], [obs[0] + ', with the sound of the computer', obs[1], 'winget install OBSProject.OBSStudio']];
+  }
+  if (process.env.XDG_SESSION_TYPE === 'wayland') {
+    return [['screen or window, with sound (gpu-screen-recorder)', !!which('gpu-screen-recorder'), 'https://git.dec05eba.com/gpu-screen-recorder'],
+      ['screen, with sound (wf-recorder, wlroots only)', !!which('wf-recorder'), 'package wf-recorder'], obs];
+  }
+  return [['screen or window, with sound (ffmpeg, X11)', !!ffmpegVersion, installHint('ffmpeg')], obs];
+}
+
 function main() {
   if (process.argv.slice(2).some((x) => x === '-h' || x === '--help')) {
     console.log(HELP);
@@ -234,7 +250,9 @@ function main() {
 
   const node = process.version;
   const vn = version(node, /v(\d+)\.(\d+)/);
-  item(!!(vn && vn[0] >= 20), 'Node.js 20+', node, installHint('node'));
+  // the versions Vite and Free Motion support
+  const supported = vn && ((vn[0] === 20 && vn[1] >= 19) || (vn[0] === 22 && vn[1] >= 12) || vn[0] > 22);
+  item(!!supported, 'Node.js 20.19+ or 22.12+', node, installHint('node'));
   const npx = which(WINDOWS ? 'npx.cmd' : 'npx') || which('npx');
   item(!!npx, 'npx', npx ? 'ok' : 'not found', 'comes with Node.js');
 
@@ -243,21 +261,14 @@ function main() {
   item(!!ff, 'ffmpeg', ff ? ff.split(/\r?\n/)[0].slice(0, 60) : 'not found', installHint('ffmpeg'));
   const fp = run(['ffprobe', '-version']);
   item(!!fp, 'ffprobe', fp ? 'ok' : 'not found', 'comes with ffmpeg');
-  let hasZ = false;
+  let encoders = '';
   if (ff) {
-    const filters = run(['ffmpeg', '-hide_banner', '-filters']) || '';
-    hasZ = /\bzscale\b/.test(filters);
-    item(hasZ, 'ffmpeg: zscale filter', hasZ ? 'ok (HDR tone mapping)' : 'missing — phone HDR videos will look washed out',
-      installHint('ffmpeg'), false);
-    const enc = run(['ffmpeg', '-hide_banner', '-encoders']) || '';
-    item(enc.includes('libx264'), 'ffmpeg: libx264', enc.includes('libx264') ? 'ok' : 'missing', installHint('ffmpeg'));
-    item(enc.includes('libvpx-vp9'), 'ffmpeg: libvpx-vp9',
-      enc.includes('libvpx-vp9') ? 'ok (cutout with transparency)' : 'missing — use --prores for the cutout', '', false);
+    encoders = run(['ffmpeg', '-hide_banner', '-encoders']) || '';
+    item(encoders.includes('libx264'), 'ffmpeg: libx264', encoders.includes('libx264') ? 'ok' : 'missing', installHint('ffmpeg'));
+    item(encoders.includes('libvpx-vp9'), 'ffmpeg: libvpx-vp9',
+      encoders.includes('libvpx-vp9') ? 'ok (cutout with transparency)' : 'missing — use --prores for the cutout', '', false);
     if (vf && vf[0] < 5) lines.push('     → old ffmpeg; version 6 or newer recommended');
   }
-
-  const cl = run(['claude', '--version']);
-  item(!!cl, 'Claude Code', cl ? cl.trim().split(/\r?\n/)[0] : 'not found (the panel needs it)', installHint('claude'), false);
 
   const br = browser();
   item(!!br, 'Browser (Chromium)', br ? `${br.source}: ${br.path}` : 'not found — MediaPipe tracking/Shorts face, render',
@@ -303,36 +314,39 @@ function main() {
     ['Narration', [
       ['ElevenLabs (cloud, the most natural)', true, "needs a key in the project's .env; commercial use from the Starter plan up"],
       ['Chatterbox (local, free, clones voices)', chatterbox, pipHint('chatterbox-tts') + ' — ~3 GB of models; best with a GPU'],
-      ['Piper (local, light, more robotic voice)', true, onDemand('sherpa-onnx-node + phonemizer + voice model')],
+      ['Piper (local, light, more robotic voice)', 'asks', onDemand('sherpa-onnx-node + phonemizer + voice model')],
       ['Own voice (you record it)', true, 'needs transcription (below)']]],
     ['Transcription', [
-      ['Whisper via transformers.js (word timestamps)', true, onDemand('@huggingface/transformers + Whisper model')],
-      ['Whisper via sherpa-onnx-node (fallback)', true, onDemand('sherpa-onnx-node + Whisper model')]]],
+      ['Whisper via transformers.js (word timestamps)', 'asks', onDemand('@huggingface/transformers + Whisper model')],
+      ['Whisper via sherpa-onnx-node (fallback)', 'asks', onDemand('sherpa-onnx-node + Whisper model')],
+      ['no model, when the words are known (transcribe.ts --text)', true, '']]],
     ['Person cutout', [
       ['VideoMaMa (NVIDIA GPU, NON-commercial use)', videomamaOk(dotenv),
         'manual install ≈10 GB, docs/alternatives.md → Cutout' + (g.toLowerCase().startsWith('nvidia') ? '' : ' — needs an NVIDIA GPU')],
-      ['RobustVideoMatting (monetized video / no NVIDIA GPU)', true, onDemand('onnxruntime-node + RVM model')],
+      ['RobustVideoMatting (monetized video / no NVIDIA GPU)', 'asks', onDemand('onnxruntime-node + RVM model')],
       ['MediaPipe selfie (10× faster, rough edges)', !!br, installHint('browser')]]],
     ['Body tracking', [
       ['MediaPipe Tasks, heavy model (in the browser)', !!br, installHint('browser')]]],
     ['3D render', [
       ['ANGLE with GPU (fast)', hasGpu, 'needs a graphics card; without one the render uses the CPU (--gl swangle)'],
       ['SwANGLE on CPU (always works, 2–3× slower)', true, '']]],
-    ['Phone HDR', [
-      ['tone mapping with zscale', hasZ, installHint('ffmpeg')],
-      ['record in SDR on the phone (iPhone: Settings › Camera › Record Video › HDR off)', true, '']]],
+    ['Screen recording', screenFeatures(vf)],
     ['Shorts (reframe)', [
       ['follow the body tracking', !!br, 'run track_body on the clip'],
       ['follow the face (MediaPipe, in the browser)', !!br, installHint('browser')],
       ['follow the motion (no dependencies)', true, '']]],
+    ['Publishing on YouTube', [
+      ['upload by the tool (youtubeuploader)', !!which('youtubeuploader') && fs.existsSync(path.join(os.homedir(), '.config', 'video-maker', 'youtube', 'client_secrets.json')),
+        'one-time setup, docs/publishing.md'],
+      ['the user uploads in YouTube Studio, with the texts from publish/', true, '']]],
   ];
   lines.push('');
-  lines.push('Features — recommended first; ✔ = available now (details: docs/alternatives.md):');
+  lines.push('Features — recommended first; ✔ = available now, ↓ = downloads on the first use, after the user agrees (docs/alternatives.md):');
   for (const [name, options] of features) {
     lines.push(`  ${name}:`);
     const firstOk = options.findIndex(([, ok]) => ok);
     options.forEach(([desc, ok, hint], i) => {
-      const mark = ok ? '✔' : '–';
+      const mark = ok === 'asks' ? '↓' : ok ? '✔' : '–';
       const tag = i === 0 ? ' (recommended)' : '';
       const use = i === firstOk ? '  ← use' : '';
       lines.push(`    ${mark} ${desc}${tag}${use}`);

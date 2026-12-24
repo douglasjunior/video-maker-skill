@@ -3,7 +3,7 @@
 // — the drawing stays glued to the body even with slow zoom and a vertical clip over a blurred background.
 
 import {useEffect, useState} from 'react';
-import {continueRender, delayRender, staticFile} from 'remotion';
+import {continueRender, delayRender, staticFile} from 'freemotion';
 import type {ShotCalc} from './timeline';
 import {zoomAtFrame} from './components/Shot';
 

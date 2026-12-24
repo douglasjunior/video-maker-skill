@@ -5,6 +5,7 @@ import {spawn} from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
+import {hdrFilters, writeLut} from './hdr';
 import {
   VIDEO_EXTENSIONS,
   cli,
@@ -33,15 +34,15 @@ Converts the videos in raw/ into edit-ready clips in public/clips/.
 
 - H.264 + yuv420p, CONSTANT frame rate (the project fps), 1 keyframe per second
   (-g fps: the Studio timeline responds instantly when scrubbing) and +faststart.
-- Phone HDR (HLG/PQ) becomes SDR with tone mapping (zscale). If that fails, converts without it.
+- Phone HDR (HLG/PQ) becomes SDR with tone mapping (tools/hdr.ts), the same on every system.
 - Honors the phone rotation, keeps the original audio and scales to the project resolution
   (never upscales: vertical clips keep enough resolution to "fill" and zoom).
 - Only converts what is new/changed. Writes analysis/clips.json (sorted by recording date).
 
 Usage:
-  npx tsx tools/prepare_clips.ts
-  npx tsx tools/prepare_clips.ts --preset faster --crf 20
-  npx tsx tools/prepare_clips.ts --force IMG_0001.MOV
+  node --import tsx tools/prepare_clips.ts
+  node --import tsx tools/prepare_clips.ts --preset faster --crf 20
+  node --import tsx tools/prepare_clips.ts --force IMG_0001.MOV
 
 options:
   -h, --help           show this help message and exit
@@ -52,6 +53,8 @@ options:
 `;
 
 const HDR_TRANSFER: Record<string, string> = {'arib-std-b67': 'HLG', smpte2084: 'PQ'};
+/** many Android phones and older cameras; the project is BT.709 */
+const BT601 = new Set(['smpte170m', 'bt470bg']);
 
 type Info = {
   duration: number;
@@ -124,30 +127,28 @@ function outputSize(w: number, h: number, W: number, H: number): [number, number
   return [even(w * k), even(h * k)];
 }
 
-function filters(info: Info, w: number, h: number, fps: number, tonemap: boolean): string {
-  const f: string[] = [];
-  if (info.hdr && tonemap) {
-    const tin = info.transfer;
-    f.push(
-      `zscale=tin=${tin}:pin=bt2020:min=bt2020nc:t=linear:npl=100,format=gbrpf32le,` +
-        'zscale=p=bt709,tonemap=tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv',
-    );
-  }
-  f.push(`fps=${fps}`);
-  f.push(`scale=${w}:${h}:flags=lanczos`);
-  f.push('format=yuv420p');
-  return f.join(',');
+function filters(info: Info, w: number, h: number, fps: number, lut: string | null): string {
+  const size = `scale=${w}:${h}:flags=lanczos`;
+  const convertsColor = lut !== null || BT601.has(info.matrix);
+  return [
+    `fps=${fps}`,
+    ...(lut ? hdrFilters(lut) : []),
+    convertsColor ? `${size}:${lut ? '' : 'in_color_matrix=bt601:'}out_color_matrix=bt709:out_range=tv` : size,
+    'format=yuv420p',
+    'setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv',
+  ].join(',');
 }
 
-async function convert(ff: string, source: string, destination: string, info: Info, fmt: any, preset: string, crf: number, tonemap: boolean): Promise<void> {
+async function convert(ff: string, source: string, destination: string, info: Info, fmt: any, preset: string, crf: number, lutFolder: string | null): Promise<void> {
   const W = fmt.width;
   const H = fmt.height;
   const fps = Math.trunc(fmt.fps);
   const [w, h] = outputSize(info.original_width, info.original_height, W, H);
   const tmp = path.join(path.dirname(destination), path.parse(destination).name + '.partial.mp4');
+  const lut = lutFolder && info.hdr ? writeLut(lutFolder, info.transfer) : null;
   const args = [
     '-hide_banner', '-y', '-nostdin', '-i', source, '-map', '0:v:0', '-map', '0:a:0?',
-    '-vf', filters(info, w, h, fps, tonemap),
+    '-vf', filters(info, w, h, fps, lut),
     '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-profile:v', 'high',
     '-g', String(fps), '-keyint_min', String(fps), '-sc_threshold', '0',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
@@ -156,7 +157,7 @@ async function convert(ff: string, source: string, destination: string, info: In
     '-progress', 'pipe:1', '-nostats', tmp,
   ];
   const total = Math.max(0.1, info.duration);
-  const proc = spawn(ff, args, {stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true});
+  const proc = spawn(ff, args, {cwd: lutFolder && lut ? lutFolder : undefined, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true});
   let err = '';
   proc.stderr.on('data', (d: Buffer) => {
     err = (err + d.toString('utf-8')).slice(-8000);
@@ -284,21 +285,12 @@ async function main(): Promise<void> {
     if (info.vertical) desc.push('vertical');
     if (info.rotation) desc.push(`rot ${info.rotation}°`);
     console.log(`> ${rel}: ${desc.join(', ')}`);
-    let tonemapOk: boolean | null = null;
     try {
-      await convert(ff, source, destination, info, fmt, preset, crf, !noTonemap);
-      tonemapOk = Boolean(info.hdr) && !noTonemap;
+      await convert(ff, source, destination, info, fmt, preset, crf, noTonemap ? null : path.join(root, 'analysis', '.lut'));
     } catch (e) {
       if (!(e instanceof ConvertError)) throw e;
-      if (info.hdr && !noTonemap) {
-        const msg = e.message.trim();
-        console.log(`  tone mapping failed (${msg ? msg.split(/\r?\n/).pop() : 'error'}); converting without it…`);
-        await convert(ff, source, destination, info, fmt, preset, crf, false);
-        tonemapOk = false;
-      } else {
-        console.log(`! ${rel}: failed: ${e.message}`);
-        continue;
-      }
+      console.log(`! ${rel}: failed: ${e.message}`);
+      continue;
     }
     const outInfo = ffprobe(destination);
     const vs = outInfo.streams.find((s: any) => s.codec_type === 'video');
@@ -310,7 +302,7 @@ async function main(): Promise<void> {
       duration: pyRound(parseFloat(outInfo.format.duration), 3),
       width: vs.width,
       height: vs.height,
-      tonemap: tonemapOk,
+      tonemap: info.hdr ? !noTonemap : null,
     });
   }
 
@@ -323,9 +315,6 @@ async function main(): Promise<void> {
   const total = result.reduce((s, c) => s + c.duration, 0);
   saveJson(indexFile, {fps: fmt.fps, total_seconds: pyRound(total, 1), clips: result});
   console.log(`\n${result.length} clip(s), ${mmss(total)} of footage — analysis/clips.json  (${pyFixed((Date.now() - tStart) / 1000, 0)}s)`);
-  for (const c of result.filter((c) => c.hdr && c.tonemap === false)) {
-    console.log(`⚠ ${c.original}: HDR converted without tone mapping (colors may look washed out). Check that ffmpeg has the zscale filter.`);
-  }
   console.log(pyJsonDumps({clips: result.length, seconds: pyRound(total, 1)}));
 }
 

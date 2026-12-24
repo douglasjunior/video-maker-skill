@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Video Maker</title>
+  <rect width="512" height="512" rx="72" fill="#1D2024"/>
+  <g transform="translate(256,256)">
+    <circle r="105.4" fill="none" stroke="#FFC21A" stroke-width="78.2"/>
+    <path d="M-166.6 0 A166.6 166.6 0 0 1 0 -166.6 M166.6 0 A166.6 166.6 0 0 1 0 166.6" fill="none" stroke="#F3F0E8" stroke-width="22.1"/>
+  </g>
+  <path d="M232 214 L304 256 L232 298 Z" fill="#F3F0E8"/>
+</svg>

@@ -1,29 +1,29 @@
 /**
- * Shows the project's scenes, durations and warnings (the same math Remotion does: it imports
+ * Shows the project's scenes, durations and warnings (the same math of the render: it imports
  * computeTimeline from src/timeline.ts, so the numbers are always identical).
  *
  * Usage:
- *   npx tsx tools/timeline.ts            # table
- *   npx tsx tools/timeline.ts --json     # JSON (used by the panel)
+ *   node --import tsx tools/timeline.ts            # table
+ *   node --import tsx tools/timeline.ts --json     # JSON (used by the panel)
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {parseArgs} from 'node:util';
-import {badgeText, computeTimeline} from '../src/timeline';
+import {badgeText, compositionId, computeTimeline} from '../src/timeline';
 import type {Timeline} from '../src/timeline';
 import type {Project, Word} from '../src/types';
-import {isMain, mmss, projectRoot, readProject, setupConsole} from './common';
+import {isMain, mmss, projectRoot, readJson, readProject, setupConsole} from './common';
 
 export {computeTimeline};
 export type {Timeline};
 
 const HELP = `usage: timeline.ts [-h] [--json] [--project PROJECT]
 
-Shows the project's scenes, durations and warnings (the same math Remotion does).
+Shows the project's scenes, durations and warnings (the same math of the render).
 
 Usage:
-  npx tsx tools/timeline.ts            # table
-  npx tsx tools/timeline.ts --json     # JSON (used by the panel)
+  node --import tsx tools/timeline.ts            # table
+  node --import tsx tools/timeline.ts --json     # JSON (used by the panel)
 
 options:
   -h, --help         show this help message and exit
@@ -121,7 +121,16 @@ const exists = (p: string) => {
   }
 };
 
-/** Extra warnings that can only be seen on disk (Remotion does not know whether the file exists). */
+/** Extra warnings that can only be seen on disk (the timeline does not know whether the file exists). */
+/** The shorts of project.json and the files of shorts/ share their names, which are also those of the compositions and exports. */
+export function repeatedShort(root: string): string | null {
+  const folder = path.join(root, 'shorts');
+  const native = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith('.json')).map((f) => path.parse(f).name) : [];
+  const names = [...native, ...(readJson<Project>(path.join(root, 'project.json')).shorts ?? []).map((s) => s.id)];
+  const repeated = names.find((name, i) => names.findIndex((other) => compositionId(other) === compositionId(name)) !== i);
+  return repeated ? `two shorts are called "${repeated}" (shorts/*.json and project.json → "shorts"): rename one of them` : null;
+}
+
 export function checkFiles(root: string, project: Project, timeline: Timeline | TimelineJson): void {
   const pub = path.join(root, 'public');
   const scenes = project.scenes ?? [];
@@ -139,6 +148,7 @@ export function checkFiles(root: string, project: Project, timeline: Timeline | 
     const file = scene.narration?.file;
     if (file && !exists(path.join(pub, file))) sc.warnings.push(`narration does not exist: public/${file}`);
     for (const o of scene.overlays ?? []) {
+      if (o.type === 'clip' && !exists(path.join(pub, o.clip ?? ''))) sc.warnings.push(`file does not exist: public/${o.clip}`);
       if (o.type === 'image' && o.file && !exists(path.join(pub, o.file))) sc.warnings.push(`image does not exist: public/${o.file}`);
       if (['skeleton', 'trail', 'objectInHand'].includes(o.type)) {
         for (const t of scene.shots ?? []) {
@@ -151,6 +161,8 @@ export function checkFiles(root: string, project: Project, timeline: Timeline | 
       if (o.sound && !exists(path.join(pub, 'sfx', `${o.sound}.wav`))) sc.warnings.push(`sound effect does not exist: public/sfx/${o.sound}.wav`);
     }
   });
+  const repeated = repeatedShort(root);
+  if (repeated) timeline.warnings.push(repeated);
   const music = (project as any).music?.file;
   if (music && !exists(path.join(pub, music))) timeline.warnings.push(`music track does not exist: public/${music}`);
 }

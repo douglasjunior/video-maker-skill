@@ -1,5 +1,5 @@
 import React from 'react';
-import {AbsoluteFill, Sequence} from 'remotion';
+import {AbsoluteFill, Sequence} from 'freemotion';
 import {Scene} from './Scene';
 import {Warnings} from './components/Warnings';
 import {MusicTrack} from './components/Sound';
@@ -10,18 +10,18 @@ import type {Project} from './types';
 
 export const Video: React.FC<{project: Project; timeline: Timeline; noCaptions?: boolean}> = ({project, timeline, noCaptions}) => {
   const {width, height} = project.format;
-  const visual = {accent: project.style?.accentColor ?? colors.weld, k: scale(width, height), width, height, vertical: height > width};
+  const visual = {accent: project.style?.accentColor ?? colors.weld, k: scale(width, height), width, height, vertical: height > width, captionSize: project.style?.captionSize};
   const vars = {'--w': `${width}px`, '--h': `${height}px`} as React.CSSProperties;
   return (
     <VisualContext.Provider value={visual}>
       <AbsoluteFill style={{background: colors.graphite, ...vars}}>
         {timeline.scenes.map((scn) => (
-          <Sequence key={scn.scene.id} from={scn.start} durationInFrames={scn.frames} name={`${scn.index + 1}. ${scn.scene.name}`}>
+          <Sequence key={scn.scene.id} from={scn.start} durationInFrames={scn.frames} name={`${scn.index + 1}. ${scn.scene.name}`} track="scene">
             <Scene scn={scn} project={project} noCaptions={noCaptions} />
           </Sequence>
         ))}
         {project.music?.file ? (
-          <Sequence name="music" layout="none">
+          <Sequence name="music" track="sound" layout="none">
             <MusicTrack
               file={project.music.file}
               speech={timeline.speech}

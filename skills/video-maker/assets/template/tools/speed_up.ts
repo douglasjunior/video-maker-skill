@@ -33,8 +33,8 @@ ready to paste into project.json, with "displaySpeed" so the badge shows the rea
 timelapse "smoother" (good for working hands; bad for text/fine detail).
 
 Usage:
-  npx tsx tools/speed_up.ts clips/IMG_0007.mp4 120 480 --speed 20
-  npx tsx tools/speed_up.ts clips/IMG_0007.mp4 2:00 8:00 --duration 15 --smooth
+  node --import tsx tools/speed_up.ts clips/IMG_0007.mp4 120 480 --speed 20
+  node --import tsx tools/speed_up.ts clips/IMG_0007.mp4 2:00 8:00 --duration 15 --smooth
 
 positional arguments:
   clip                 e.g. clips/IMG_0007.mp4

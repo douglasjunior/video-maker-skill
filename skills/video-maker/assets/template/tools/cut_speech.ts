@@ -6,11 +6,14 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {parseArgs} from 'node:util';
 import {
+  createMissingEdit,
+  editFile,
   fail,
   isMain,
   mediaDuration,
   mmss,
   normalize,
+  parseTime,
   projectLanguage,
   projectRoot,
   pyFixed,
@@ -22,12 +25,14 @@ import {
   saveJson,
   saveProject,
   setupConsole,
+  takeMulti,
 } from './common';
 import {SequenceMatcher, silences, transcribe} from './transcribe';
 import type {AsrWord} from './transcribe';
 
 const HELP = `usage: cut_speech.ts [-h] [--limit LIMIT] [--pad PAD] [--shot {last,best}] [--similarity SIMILARITY]
                      [--fillers] [--noise NOISE] [--max-scene MAX_SCENE] [--prefix PREFIX] [--replace]
+                     [--remove TEXT] [--keep TEXT] [--between START END]
                      [--dry-run] [--language LANGUAGE] [--model MODEL] [--engine ENGINE] [--download]
                      clips [clips ...]
 
@@ -48,9 +53,11 @@ The language (hesitation and filler lists, transcription) comes from --language,
 project.json narration.language or "en".
 
 Usage:
-  npx tsx tools/cut_speech.ts clips/IMG_0042.mp4
-  npx tsx tools/cut_speech.ts clips/A.mp4 clips/B.mp4 --limit 0.5 --shot best --fillers --replace
-  npx tsx tools/cut_speech.ts clips/A.mp4 --dry-run        # only shows what it would do
+  node --import tsx tools/cut_speech.ts clips/IMG_0042.mp4
+  node --import tsx tools/cut_speech.ts clips/A.mp4 clips/B.mp4 --limit 0.5 --shot best --fillers --replace
+  node --import tsx tools/cut_speech.ts clips/A.mp4 --dry-run        # only shows what it would do
+  node --import tsx tools/cut_speech.ts clips/A.mp4 --remove "let me start again" --replace
+  node --import tsx tools/cut_speech.ts clips/A.mp4 --between 1:10 1:45 --edit shorts/tip.json --replace
 
 positional arguments:
   clips                 project clips, e.g. clips/IMG_0042.mp4
@@ -68,6 +75,9 @@ options:
                         target duration of each generated scene (s)
   --prefix PREFIX       prefix for the scene ids (default: clip name)
   --replace             deletes the project's current scenes before inserting
+  --remove TEXT         also removes this passage: the first place where these words are said (can be repeated)
+  --keep TEXT           keeps a passage that would be removed (can be repeated)
+  --between START END   uses only this part of the clip (s or mm:ss), e.g. for a short
   --dry-run             only shows the report, does not touch project.json
   --language LANGUAGE   ISO 639-1 code (default: project.json narration.language or "en")
   --model MODEL
@@ -92,6 +102,9 @@ const FILLERS: Record<string, Set<string>> = {
 };
 
 type Options = {
+  remove: string[];
+  keep: string[];
+  between?: [number, number];
   limit: number;
   pad: number;
   shot: 'last' | 'best';
@@ -180,6 +193,18 @@ function internalRestarts(words: Word[], idx: number[]): Set<number> {
   return remove;
 }
 
+/** Where the user's words are said: the first place that still makes a difference. */
+function passage(words: Word[], text: string, useful: (idx: number[]) => boolean, option: string): number[] {
+  const said = words.flatMap((w, k) => normalize(w.t).split(' ').filter(Boolean).map((t) => ({t, k})));
+  const wanted = normalize(text).split(' ').filter(Boolean);
+  for (let i = 0; wanted.length && i + wanted.length <= said.length; i++) {
+    if (!wanted.every((t, j) => said[i + j].t === t)) continue;
+    const idx = [...new Set(said.slice(i, i + wanted.length).map(({k}) => k))];
+    if (useful(idx)) return idx;
+  }
+  fail(`${option}: "${text}" was not found in the transcript (or nothing would change). Copy the words from analysis/transcripts/`);
+}
+
 function adjustEndEdge(t: number, sil: [number, number][]): number {
   for (const [a] of sil) if (t - 0.25 <= a && a <= t + 0.4) return a;
   return t;
@@ -204,8 +229,10 @@ async function processClip(root: string, clipRel: string, a: Options): Promise<[
     tr = await transcribe(clip, a.language, a.model, a.engine, true, a.download);
     saveJson(trFile, tr);
   }
-  const words: Word[] = tr.words.map((w: Word) => ({...w}));
   const dur = mediaDuration(clip);
+  const [first, last] = a.between ?? [0, dur];
+  const words: Word[] = tr.words.filter((w: Word) => (w.s + w.e) / 2 >= first && (w.s + w.e) / 2 <= last).map((w: Word) => ({...w}));
+  if (!words.length) fail(`${clipRel}: no words between ${mmss(first)} and ${mmss(last)}`);
   const removed = new Map<number, string>();
 
   // 1) repeated takes between nearby sentences
@@ -218,7 +245,13 @@ async function processClip(root: string, clipRel: string, a: Options): Promise<[
     }
     return x;
   };
-  const tks = sentences.map((s) => tokens(words, s));
+  // compared without hesitations and restarts: "The switch was, um, the switch was broken." is the start of the next one
+  const isHesitation = (k: number) => hesitations.has(normalize(words[k].t)) || (trailing.has(normalize(words[k].t)) && trailsOff(words[k].t));
+  const tks = sentences.map((s) => {
+    const clean = s.filter((k) => !isHesitation(k));
+    const restarts = internalRestarts(words, clean);
+    return tokens(words, clean.filter((k) => !restarts.has(k)));
+  });
   for (let i = 0; i < sentences.length; i++) {
     for (let j = i + 1; j < Math.min(sentences.length, i + 5); j++) {
       if (words[sentences[j][0]].s - words[sentences[i][sentences[i].length - 1]].e > 25) break;
@@ -267,9 +300,13 @@ async function processClip(root: string, clipRel: string, a: Options): Promise<[
     const prev = k > 0 ? words[k - 1] : null;
     const nxt = k + 1 < words.length ? words[k + 1] : null;
     const loose = (!prev || w.s - prev.e > 0.25) && (!nxt || nxt.s - w.e > 0.25);
-    if (hesitations.has(n) || (trailing.has(n) && trailsOff(w.t))) removed.set(k, 'hesitation');
+    if (isHesitation(k)) removed.set(k, 'hesitation');
     else if (a.fillers && fillers.has(n) && (loose || trailsOff(w.t))) removed.set(k, 'filler word');
   });
+
+  // the user has the last word
+  for (const text of a.remove) for (const k of passage(words, text, (idx) => idx.some((k) => !removed.has(k)), '--remove')) removed.set(k, 'asked to remove');
+  for (const text of a.keep) for (const k of passage(words, text, (idx) => idx.some((k) => removed.has(k)), '--keep')) removed.delete(k);
 
   // 4) continuous runs of kept words, cutting long pauses
   const sil = silences(clip, a.noise);
@@ -338,9 +375,9 @@ async function processClip(root: string, clipRel: string, a: Options): Promise<[
   const newTotal = merged.reduce((sum, s) => sum + (s[1] - s[0]), 0);
   const report = {
     clip: clipRel,
-    original_duration: pyRound(dur, 2),
+    original_duration: pyRound(Math.min(last, dur) - first, 2),
     final_duration: pyRound(newTotal, 2),
-    savings: pyRound(dur - newTotal, 2),
+    savings: pyRound(Math.min(last, dur) - first - newTotal, 2),
     segments: merged.length,
     repeated_takes: repeated,
     removed_words: [...removed.entries()].sort((x, y) => x[0] - y[0]).map(([k, m]) => ({t: mmss(words[k].s), word: words[k].t, reason: m})),
@@ -372,14 +409,17 @@ function joinValues(argv: string[], valueOptions: string[]): string[] {
 
 async function main(): Promise<void> {
   setupConsole();
-  const valueOptions = ['limit', 'pad', 'shot', 'similarity', 'noise', 'max-scene', 'prefix', 'language', 'model', 'engine'].map((o) => `--${o}`);
+  const between = takeMulti(process.argv.slice(2), '--between', 2);
+  const valueOptions = ['remove', 'keep', 'limit', 'pad', 'shot', 'similarity', 'noise', 'max-scene', 'prefix', 'language', 'model', 'engine'].map((o) => `--${o}`);
   let parsed;
   try {
     parsed = parseArgs({
-      args: joinValues(process.argv.slice(2), valueOptions),
+      args: joinValues(between.rest, valueOptions),
       allowPositionals: true,
       options: {
         help: {type: 'boolean', short: 'h'},
+        remove: {type: 'string', multiple: true, default: []},
+        keep: {type: 'string', multiple: true, default: []},
         limit: {type: 'string'},
         pad: {type: 'string'},
         shot: {type: 'string', default: 'last'},
@@ -409,6 +449,9 @@ async function main(): Promise<void> {
 
   const root = projectRoot();
   const a: Options = {
+    remove: v.remove!,
+    keep: v.keep!,
+    between: between.values ? [parseTime(between.values[0]), parseTime(between.values[1])] : undefined,
     limit: num('limit', v.limit, 0.5),
     pad: num('pad', v.pad, 0.15),
     shot: v.shot,
@@ -443,9 +486,10 @@ async function main(): Promise<void> {
     allScenes.push(...scenes);
   }
   if (a.dryRun) {
-    console.log('(dry run: project.json was not changed)');
+    console.log('(dry run: nothing was changed)');
     return;
   }
+  createMissingEdit(root);
   const project = readProject(root) as any; // re-read now: it may have changed while processing
   const ids = new Set<string>(!a.replace ? (project.scenes || []).map((c: any) => c.id) : []);
   for (const c of allScenes) {
@@ -459,7 +503,7 @@ async function main(): Promise<void> {
   }
   project.scenes = a.replace ? allScenes : [...(project.scenes || []), ...allScenes];
   saveProject(root, project);
-  console.log(`${allScenes.length} scene(s) written to project.json. Run: npx tsx tools/timeline.ts`);
+  console.log(`${allScenes.length} scene(s) written to ${path.relative(root, editFile(root))}. Run: node --import tsx tools/timeline.ts`);
 }
 
 if (isMain(import.meta.url)) {

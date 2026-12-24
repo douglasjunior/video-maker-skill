@@ -14,7 +14,7 @@ Every sound is synthesized from scratch by this script — there are no third-pa
 in the public domain (CC0 1.0). See public/sfx/LICENSE.md.
 
 Sounds: whoosh, swoosh-short, pop, click, riser (1.2 s rising, ends on the "impact"), ding.
-Usage: npx tsx tools/generate_sfx.ts
+Usage: node --import tsx tools/generate_sfx.ts
 
 options:
   -h, --help  show this help message and exit

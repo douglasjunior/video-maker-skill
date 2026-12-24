@@ -25,10 +25,12 @@ import {
   download as downloadFile,
   fail,
   findScene,
+  freeFile,
   hashOf,
   importOptional,
   isMain,
   mediaDuration,
+  narrationFolder,
   normalize,
   projectLanguage,
   projectRoot,
@@ -45,19 +47,22 @@ import {
 } from './common';
 
 const HELP = `usage: transcribe.ts [-h] [--output OUTPUT] [--clip CLIP] [--scene SCENE] [--audio AUDIO]
-                     [--language LANGUAGE] [--model MODEL] [--engine {auto,transformers,sherpa}]
-                     [--verbatim] [--download]
+                     [--language LANGUAGE] [--model MODEL] [--engine {auto,transformers,sherpa,pauses}]
+                     [--text TEXT] [--verbatim] [--download]
                      [file]
 
 Transcribes speech with the timing of each word (Whisper, word timestamps).
 
 Usage:
   # (a) narration you recorded separately, attached to a project scene:
-  npx tsx tools/transcribe.ts --scene assembly --audio "C:/Users/me/Recordings/assembly.m4a"
+  node --import tsx tools/transcribe.ts --scene assembly --audio "C:/Users/me/Recordings/assembly.m4a"
   # (b) talking-head video (me on camera) — writes analysis/transcripts/<clip>.json for cut_speech.ts:
-  npx tsx tools/transcribe.ts --clip clips/IMG_0042.mp4
+  node --import tsx tools/transcribe.ts --clip clips/IMG_0042.mp4
+  # you already know the words (a script that was read, a text the user typed): exact text, and it works
+  # without any download, with the timing estimated from the pauses
+  node --import tsx tools/transcribe.ts --clip clips/IMG_0042.mp4 --text what-was-said.txt
   # any file:
-  npx tsx tools/transcribe.ts file.wav --output output.json
+  node --import tsx tools/transcribe.ts file.wav --output output.json
 
 Engines:
   transformers (default)  npm package @huggingface/transformers (~450 MB with onnxruntime-node, installed in the
@@ -85,7 +90,10 @@ options:
   --language LANGUAGE   ISO 639-1 code (default: project.json narration.language or "en")
   --model MODEL         tiny, base, small, medium, turbo (= large-v3-turbo) (sherpa also: large-v3,
                         distil-large-v3…)
-  --engine {auto,transformers,sherpa}
+  --engine {auto,transformers,sherpa,pauses}
+                        pauses: no model, needs the text; what auto does when there is a text and no model
+  --text TEXT           the words that are said, word for word, mistakes included: the text itself or a .txt file
+                        (with --scene, the text of the scene is already used)
   --verbatim            keeps hesitations (used for talking-head videos)
   --download            authorizes downloading the package/model the first time — only after the user agrees
 `;
@@ -106,6 +114,15 @@ export type Transcript = {
   duration: number;
   words: AsrWord[];
 };
+
+/** Everything an engine still needs to download. */
+class MissingModel extends Error {
+  pending: PendingDownload[];
+  constructor(pending: PendingDownload[]) {
+    super(pending.map((p) => p.message).join('; '));
+    this.pending = pending;
+  }
+}
 
 // ------------------------------------------------------------------ sherpa-onnx-node loading
 
@@ -245,7 +262,7 @@ async function sherpa(file: string, language: string, model: string | null | und
     if (!fs.existsSync(vadFile)) {
       pending.push(new PendingDownload('model silero_vad.onnx (MIT)', '2 MB', 'github.com/k2-fsa/sherpa-onnx (releases)', MODELS_DIR));
     }
-    if (pending.length) askAuthorization(pending);
+    if (pending.length) throw new MissingModel(pending);
   }
   await ensureWhisper(size);
   await ensureVad();
@@ -401,7 +418,7 @@ async function transformersEngine(file: string, language: string, model: string 
   if (!download && missing) {
     pending.push(new PendingDownload(`Whisper model ${name} with word timestamps (${repo}, MIT)`, size, 'huggingface.co (onnx-community)', cacheDir));
   }
-  if (pending.length) askAuthorization(pending);
+  if (pending.length) throw new MissingModel(pending);
   if (!tj.pipeline) tj = tj.default;
 
   // Models live in MODELS_DIR/transformers/<org>/<model>; remote access only with authorization.
@@ -544,6 +561,7 @@ export function silences(file: string, noiseDb = -32, minimum = 0.2): [number, n
  * Transcribes `file`. `verbatim` is accepted for compatibility: neither engine supports Whisper's initial
  * prompt, so hesitations are kept as Whisper outputs them. Missing package/model → asks for authorization
  * (exit 3); auto never falls back to sherpa just because authorization is missing.
+ * With `text`, the words are those, and a missing model is not a problem: see fromPauses.
  */
 export async function transcribe(
   file: string,
@@ -552,6 +570,7 @@ export async function transcribe(
   engine = 'auto',
   verbatim = false,
   download = false,
+  text = '',
 ): Promise<Transcript> {
   void verbatim;
   let engines: string[];
@@ -560,21 +579,109 @@ export async function transcribe(
     engines = ['transformers'];
   } else if (engine === 'auto') engines = ['transformers', 'sherpa'];
   else if (engine === 'transformers' || engine === 'sherpa') engines = [engine];
-  else fail(`unknown engine: ${engine} (use auto, transformers or sherpa)`);
+  else if (engine === 'pauses') engines = [];
+  else fail(`unknown engine: ${engine} (use auto, transformers, sherpa or pauses)`);
+  if (engine === 'pauses' && !text) fail('--engine pauses needs the words that are said (--text)');
   const errors: string[] = [];
   for (const m of engines) {
     try {
       const r = m === 'transformers' ? await transformersEngine(file, language, model, download) : await sherpa(file, language, model, download);
-      const words = r.segments.flatMap((s) => s.words);
+      const heard = r.segments.flatMap((s) => s.words);
+      const words = text ? alignText(heard, text) : heard;
       return {...r, file: path.basename(file), duration: pyRound(mediaDuration(file), 3), words};
     } catch (e) {
-      if (e instanceof PendingDownload) askAuthorization([e]);
+      if (e instanceof MissingModel) {
+        if (text && engine === 'auto') break;
+        askAuthorization(e.pending, 'Without any download: node --import tsx tools/transcribe.ts --clip CLIP --text "WHAT IS SAID, WORD FOR WORD" (the user writes or pastes it).');
+      }
       const msg = e instanceof Error ? e.message : String(e);
       errors.push(`${m}: ${msg ? msg.split('\n')[0].slice(0, 300) : 'error'}`);
       process.stderr.write(`  ${errors[errors.length - 1]}${m !== engines[engines.length - 1] ? ' — trying the next engine' : ''}\n`);
     }
   }
+  if (text && (engine === 'auto' || engine === 'pauses')) return fromPauses(file, language, text);
   fail('could not transcribe.\n  ' + errors.join('\n  ') + '\n  Alternatives: docs/alternatives.md (Transcription) — install only with the user\'s authorization.');
+}
+
+/**
+ * Timing of known words without any model: the pauses of the recording are matched with the punctuation of the text,
+ * and inside each stretch of sound the words share the time by their length.
+ */
+function fromPauses(file: string, language: string, text: string): Transcript {
+  const dur = mediaDuration(file);
+  const sentences = text.split(/[.!?…]+(?:\s|$)/).filter((s) => s.trim()).length;
+  let stretches: [number, number][] = [];
+  for (const noise of [-32, -28, -24]) { // a noisy room needs a higher threshold
+    let from = 0;
+    stretches = [];
+    for (const [a, b] of [...silences(file, noise), [dur, dur] as [number, number]]) {
+      if (a - from > 0.08) stretches.push([from, a]);
+      from = Math.max(from, Math.min(b, dur));
+    }
+    if (stretches.length >= sentences / 2) break;
+  }
+  if (!stretches.length) fail(`no sound in ${path.basename(file)}`);
+  console.log(`  timing estimated from ${stretches.length} stretches of speech (no model was used): good for cutting at the pauses; a word may light up a little early or late`);
+  if (stretches.length < sentences / 2) console.log('  ⚠ few pauses for so many sentences (noise in the background?): check the captions with care');
+  const segments = matchStretches(text, stretches).map(({s, e, words}) => ({s, e, words, text: words.map((w) => w.t).join(' ')}));
+  return {engine: 'pauses', model: '', language, segments, file: path.basename(file), duration: pyRound(dur, 3), words: segments.flatMap((x) => x.words)};
+}
+
+/** Gives each stretch of sound its words: the split whose lengths and punctuation best fit the recording. */
+export function matchStretches(text: string, stretches: [number, number][]): {s: number; e: number; words: AsrWord[]}[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const weights = [0];
+  for (const w of words) weights.push(weights[weights.length - 1] + normalize(w).length + 1);
+  const rate = stretches.reduce((sum, [a, b]) => sum + b - a, 0) / (weights[words.length] || 1); // seconds per letter
+  const stops = words.map((w) => (/[.!?…]["'”’)]*$/.test(w) ? 2 : /[,;:–—]$/.test(w) ? 1 : 0));
+  /** Cost of words i..j-1 in stretch m: wrong length, full stops without a pause, and a pause where the text has none. */
+  const cost = (m: number, i: number, j: number): number => {
+    const length = stretches[m][1] - stretches[m][0];
+    let c = (length - rate * (weights[j] - weights[i])) ** 2 / (length + 0.2);
+    for (let k = i; k < j - 1; k++) if (stops[k] === 2) c += 0.15;
+    if (j > i && j < words.length && stops[j - 1] < 2) c += Math.min(1.5, stretches[m + 1] ? stretches[m + 1][0] - stretches[m][1] : 0) * (stops[j - 1] ? 0.1 : 0.5);
+    return c;
+  };
+  // best[m][j]: the first m stretches hold the first j words
+  let best = [0, ...new Array(words.length).fill(Infinity)];
+  const cameFrom: Int32Array[] = [];
+  for (let m = 0; m < stretches.length; m++) {
+    const next = new Array(words.length + 1).fill(Infinity);
+    const from = new Int32Array(words.length + 1);
+    const most = (3 * (stretches[m][1] - stretches[m][0]) + 1.5) / rate; // letters: nobody speaks three times faster than their average
+    for (let i = 0; i <= words.length; i++) {
+      if (best[i] === Infinity) continue;
+      for (let j = i; j <= words.length && (weights[j] - weights[i] <= most || j === i + 1); j++) {
+        const total = best[i] + cost(m, i, j);
+        if (total < next[j]) {
+          next[j] = total;
+          from[j] = i;
+        }
+      }
+    }
+    best = next;
+    cameFrom.push(from);
+  }
+  const out: {s: number; e: number; words: AsrWord[]}[] = [];
+  let end = words.length;
+  // a text much longer than the recording does not fit: what is left goes to the last stretch
+  if (best[end] === Infinity) while (end > 0 && best[end] === Infinity) end--;
+  const extra = words.length - end;
+  for (let m = stretches.length - 1; m >= 0; m--) {
+    const [s, e] = stretches[m];
+    const start = cameFrom[m][end];
+    const last = m === stretches.length - 1 ? end + extra : end;
+    const said = words.slice(start, last);
+    let acc = 0;
+    const total = said.reduce((n, w) => n + normalize(w).length + 1, 0) || 1;
+    out.unshift({s, e, words: said.map((t) => {
+      const from = s + ((e - s) * acc) / total;
+      acc += normalize(t).length + 1;
+      return {t, s: pyRound(from, 3), e: pyRound(s + ((e - s) * acc) / total, 3)};
+    })});
+    end = start;
+  }
+  return out.filter((x) => x.words.length);
 }
 
 // ------------------------------------------------------------------ difflib.SequenceMatcher (no junk)
@@ -723,6 +830,7 @@ async function main(): Promise<void> {
         language: {type: 'string'},
         model: {type: 'string'},
         engine: {type: 'string', default: 'auto'},
+        text: {type: 'string'},
         verbatim: {type: 'boolean', default: false},
         download: {type: 'boolean', default: false},
       },
@@ -736,50 +844,51 @@ async function main(): Promise<void> {
     return;
   }
   if (parsed.positionals.length > 1) usageError(`unrecognized arguments: ${parsed.positionals.slice(1).join(' ')}`);
-  if (!['auto', 'transformers', 'sherpa', 'faster-whisper'].includes(args.engine!)) {
-    usageError(`argument --engine: invalid choice: '${args.engine}' (choose from 'auto', 'transformers', 'sherpa')`);
+  if (!['auto', 'transformers', 'sherpa', 'pauses', 'faster-whisper'].includes(args.engine!)) {
+    usageError(`argument --engine: invalid choice: '${args.engine}' (choose from 'auto', 'transformers', 'sherpa', 'pauses')`);
   }
   const file = parsed.positionals[0];
   const language = args.language || projectLanguage();
   const model = args.model ?? null;
   const download = !!args.download;
+  const known = args.text && fs.existsSync(args.text) ? fs.readFileSync(args.text, 'utf-8').trim() : (args.text ?? '').trim();
 
   if (args.scene) {
     if (!args.audio) fail('--scene needs --audio with your narration file');
     const root = projectRoot();
     const source = path.resolve(args.audio.replace(/^~(?=$|[\\/])/, os.homedir()));
     if (!fs.existsSync(source) || !fs.statSync(source).isFile()) fail(`audio not found: ${source}`);
-    const destination = path.join(root, 'public', 'narration', `${safeName(args.scene)}.wav`);
-    fs.mkdirSync(path.dirname(destination), {recursive: true});
+    const destination = freeFile(narrationFolder(root), safeName(args.scene), '.wav');
+    const inPublic = path.relative(path.join(root, 'public'), destination).split(path.sep).join('/');
     const {ffmpeg} = requireFfmpeg();
     // normalizes loudness (EBU R128) and converts to 48 kHz mono WAV
     run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-y', '-nostdin', '-i', source, '-vn',
       '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', '48000', '-ac', '1', destination]);
-    const r = await transcribe(destination, language, model, args.engine, false, download);
+    const spoken = known || String((findScene(readProject(root), args.scene) as any).narration?.text ?? '').trim();
+    const r = await transcribe(destination, language, model, args.engine, false, download, spoken);
     const project = readProject(root); // re-read now: the project may have changed during the transcription
     const scene = findScene(project, args.scene) as any;
     const narr = (scene.narration = scene.narration || {});
-    const text = String(narr.text || '').trim();
-    const words = text ? alignText(r.words, text) : r.words.map((w) => ({t: w.t, s: w.s, e: w.e}));
-    if (!text) narr.text = r.words.map((w) => w.t).join(' ');
+    const words = r.words.map((w) => ({t: w.t, s: w.s, e: w.e}));
+    if (known || !spoken) narr.text = words.map((w) => w.t).join(' ');
     narr.generatedText = String(narr.text).trim();
     const st = fs.statSync(destination);
     Object.assign(narr, {
       engine: 'own',
-      file: `narration/${path.basename(destination)}`,
+      file: inPublic,
       duration: r.duration,
       words,
       hash: 'own:' + hashOf(st.size, Math.floor(st.mtimeMs / 1000)),
     });
     saveProject(root, project);
-    console.log(`Narration for scene ${args.scene}: ${pyFixed(r.duration, 1)}s, ${words.length} words → public/narration/${path.basename(destination)}`);
+    console.log(`Narration for scene ${args.scene}: ${pyFixed(r.duration, 1)}s, ${words.length} words → public/${inPublic}`);
     return;
   }
 
   if (args.clip) {
     const root = projectRoot();
     const clip = requireInside(path.join(root, 'public', args.clip), path.join(root, 'public'), 'clip');
-    const r = await transcribe(clip, language, model, args.engine, true, download);
+    const r = await transcribe(clip, language, model, args.engine, true, download, known);
     const output = path.join(root, 'analysis', 'transcripts', `${path.parse(clip).name}.json`);
     saveJson(output, r);
     console.log(`${r.words.length} words, ${r.segments.length} segments → ${path.relative(root, output).split(path.sep).join('/')}`);
@@ -793,7 +902,7 @@ async function main(): Promise<void> {
     process.stdout.write(HELP);
     return;
   }
-  const r = await transcribe(path.resolve(file), language, model, args.engine, !!args.verbatim, download);
+  const r = await transcribe(path.resolve(file), language, model, args.engine, !!args.verbatim, download, known);
   if (args.output) {
     saveJson(args.output, r);
     console.log(`${r.words.length} words → ${args.output}`);

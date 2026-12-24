@@ -106,9 +106,11 @@ button, input, textarea { font: inherit; color: inherit; }
 .stage iframe { width: 100%; height: 100%; border: 0; display: block; }
 .stage-notice { color: #9AA1A9; padding: 24px; font-family: var(--mono); }
 .studio-link {
-  position: absolute; right: 10px; bottom: 8px;
+  position: absolute; right: 10px; top: 66px;
   font-size: 12px; color: #C9C5BA; background: rgba(0, 0, 0, 0.55); padding: 3px 8px; border-radius: 3px; text-decoration: none;
+  opacity: 0; transition: opacity 0.15s; /* over the picture: only when the pointer is there */
 }
+.stage:hover .studio-link, .studio-link:focus-visible { opacity: 1; }
 .studio-link:hover { color: #fff; }
 
 .sidebar {
@@ -125,7 +127,19 @@ button, input, textarea { font: inherit; color: inherit; }
 .pane { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 10px 12px; }
 #pane-requests { overflow: hidden; }
 
+.credits {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px;
+  padding: 6px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2);
+}
+.credits a { color: inherit; font-weight: 600; text-decoration: none; }
+.credits a:hover, .credits a:focus-visible { color: var(--text); text-decoration: underline; }
+.heart { color: var(--alert); }
+
 /* ---------------------------------------------------------------- conversation */
+.agent { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text-2); }
+.agent-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--text-2); }
+.agent[data-status="listening"] .agent-dot { background: var(--ok); border-color: var(--ok); }
+.agent[data-status="working"] .agent-dot { background: var(--weld); border-color: var(--weld); }
 .conversation { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
 .msg { padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg); }
 .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -134,17 +148,14 @@ button, input, textarea { font: inherit; color: inherit; }
 .msg-error { background: var(--alert-soft); border-color: var(--alert); color: var(--alert); }
 .msg-system { font-style: italic; color: var(--text-2); background: none; border-style: dashed; }
 .msg-moment { display: inline-block; font: 12px var(--mono); color: var(--text-2); margin-bottom: 2px; }
-.msg-cost { font: 12px var(--mono); color: var(--text-2); margin-top: 4px; text-align: right; }
 .steps { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px dotted var(--border); font-size: 13px; color: var(--text-2); }
 .steps li { padding: 1px 0; }
 .steps li::before { content: "▸ "; color: var(--copper); }
-.steps li.partial { font-style: italic; white-space: pre-wrap; }
-.steps li.partial::before { content: ""; }
 body.busy .steps:last-child li:last-child::after { content: " …"; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { body.busy .steps:last-child li:last-child::after { animation: none; } .progress-bar { transition: none; } }
 
-.suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; max-height: 76px; overflow-y: auto; }
+.suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; max-height: 104px; overflow-y: auto; }
 .chip {
   border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px;
   padding: 3px 10px; font-size: 12.5px; cursor: pointer;
@@ -162,7 +173,6 @@ textarea {
   background: var(--bg); line-height: 1.35;
 }
 .button-row { display: flex; gap: 8px; justify-content: flex-end; }
-.button-row .bt-mini { margin-right: auto; }
 
 /* ---------------------------------------------------------------- scenes */
 .summary { font: 13px var(--mono); color: var(--text-2); margin-bottom: 8px; }

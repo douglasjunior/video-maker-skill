@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: A change in the skill has a new version
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Claude, Codex and the others only offer an update when the version of the plugin changes
+      - env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          before=$(git show "$BASE:plugin.json" 2>/dev/null | jq -r .version)
+          now=$(jq -r .version plugin.json)
+          if ! git diff --quiet "$BASE...HEAD" -- skills/ && [ "$before" = "$now" ]; then
+            echo "::error file=plugin.json::skills/ changed: raise \"version\" in plugin.json, .claude-plugin/plugin.json and SKILL.md (now $now)"
+            exit 1
+          fi
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: skills/video-maker/assets/template/package-lock.json
+      - name: Install ffmpeg
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -q && sudo apt-get install -yq ffmpeg ;;
+            Windows) choco install ffmpeg-full -y --no-progress ;;
+            macOS) brew install ffmpeg ;;
+          esac
+          ffmpeg -version | head -1
+      - name: Unit tests
+        run: |
+          cd skills/video-maker/assets/template
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          node --import tsx --test ../../../../tests/unit/*.test.ts
+      - name: From nothing to a checked video
+        env:
+          GL: swangle
+        run: node tests/e2e.mjs "$RUNNER_TEMP/e2e"
+      - name: Keep what was made
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/e2e/*/output/*.mp4
+            ${{ runner.temp }}/e2e/*/output/check/*.jpg
+            ${{ runner.temp }}/e2e/*/thumbnails/*.png
+          if-no-files-found: ignore
+          retention-days: 7
