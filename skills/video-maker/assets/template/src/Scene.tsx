@@ -18,6 +18,18 @@ const LAYER: Record<string, number> = {
   clip: 0.5, impactWord: 1, skeleton: 1.5, trail: 1.6, objectInHand: 1.7, scene3d: 2, animation: 2, image: 2, highlight: 3, list: 4, infoText: 4, title: 5, hook: 6, effect: 9,
 };
 
+const fileName = (clip: string) => clip.replace(/^.*\//, '');
+
+/** What the timeline of the Studio calls an overlay. */
+function overlayName({overlay: o}: OverlayCalc): string {
+  if ('text' in o && o.text) return String(o.text).replace(/\*/g, '');
+  if (o.type === 'clip' && o.clip) return fileName(o.clip);
+  if (o.type === 'animation') return o.name;
+  return o.type === 'scene3d' ? o.scene : o.type;
+}
+
+const TEXTS = ['title', 'infoText', 'list', 'hook', 'impactWord'];
+
 const OverlayView: React.FC<{oc: OverlayCalc; scn: SceneCalc}> = ({oc, scn}) => {
   const o = oc.overlay;
   const q = oc.frames;
@@ -80,20 +92,20 @@ export const Scene: React.FC<{scn: SceneCalc; project: Project; noCaptions?: boo
   return (
     <AbsoluteFill style={{background: colors.graphite}}>
       {scn.shots.map((sc, i) => (
-        <Sequence key={`t${i}`} from={sc.from} durationInFrames={sc.frames}>
+        <Sequence key={`t${i}`} from={sc.from} durationInFrames={sc.frames} name={sc.frozen ? 'missing image' : fileName(sc.shot.clip ?? 'shot')} track="clip">
           <Shot sc={sc} narration={scn.narration} />
         </Sequence>
       ))}
 
       {scn.narration && narr?.file && !scn.narration.estimated ? (
-        <Sequence from={scn.narration.from} durationInFrames={scn.narration.frames + 2} layout="none">
+        <Sequence from={scn.narration.from} durationInFrames={scn.narration.frames + 2} name="narration" track="sound" layout="none">
           <Audio src={staticFile(narr.file)} volume={narr.volume ?? 1} />
         </Sequence>
       ) : null}
 
       {sorted.map((oc) =>
         oc.overlay.type === 'effect' ? null : (
-          <Sequence key={`s${oc.index}`} from={oc.from} durationInFrames={oc.frames}>
+          <Sequence key={`s${oc.index}`} from={oc.from} durationInFrames={oc.frames} name={overlayName(oc)} track={TEXTS.includes(oc.overlay.type) ? 'text' : 'clip'}>
             <OverlayView oc={oc} scn={scn} />
           </Sequence>
         ),

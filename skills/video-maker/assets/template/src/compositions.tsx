@@ -2,7 +2,6 @@ import type {ComponentType} from 'react';
 import {defineComposition} from 'freemotion';
 // The edits are imported directly: when a JSON file changes, the Studio reloads by itself.
 import projectJson from '../project.json';
-import shorts from '../shorts';
 import {type Timeline, compositionId, computeTimeline, roundHalf, sceneCompositionId} from './timeline';
 import {Short} from './Short';
 import type {Project} from './types';
@@ -36,6 +35,7 @@ const excerpts = (main.shorts ?? []).map((short) => {
 });
 
 // Native shorts: each shorts/<name>.json is an edit of its own, with its own script and vertical framing.
+const shorts = import.meta.glob<{default: Project}>('../shorts/*.json', {eager: true});
 const edits = [edit('', main), ...Object.entries(shorts).map(([file, mod]) => edit(file.replace(/^.*\/|\.json$/g, ''), mod.default))];
 
 // Two with the same name would take down the whole Studio: the first one stays, and tools/timeline.ts warns.

@@ -3,7 +3,6 @@ import {AbsoluteFill, Sequence} from 'freemotion';
 import {Scene} from './Scene';
 import {Warnings} from './components/Warnings';
 import {MusicTrack} from './components/Sound';
-import {Tracks} from './components/Tracks';
 import {VisualContext} from './context';
 import type {Timeline} from './timeline';
 import {colors, scale} from './theme';
@@ -17,13 +16,12 @@ export const Video: React.FC<{project: Project; timeline: Timeline; noCaptions?:
     <VisualContext.Provider value={visual}>
       <AbsoluteFill style={{background: colors.graphite, ...vars}}>
         {timeline.scenes.map((scn) => (
-          <Sequence key={scn.scene.id} from={scn.start} durationInFrames={scn.frames}>
+          <Sequence key={scn.scene.id} from={scn.start} durationInFrames={scn.frames} name={`${scn.index + 1}. ${scn.scene.name}`} track="scene">
             <Scene scn={scn} project={project} noCaptions={noCaptions} />
           </Sequence>
         ))}
-        <Tracks timeline={timeline} />
         {project.music?.file ? (
-          <Sequence name="music" layout="none">
+          <Sequence name="music" track="sound" layout="none">
             <MusicTrack
               file={project.music.file}
               speech={timeline.speech}

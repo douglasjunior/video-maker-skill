@@ -43,7 +43,7 @@ export const Short: React.FC<{project: Project; timeline: Timeline; short: TShor
       <VisualContext.Provider value={verticalVisual}>
         <Captions words={words} big />
         {short.hook ? (
-          <Sequence durationInFrames={Math.round(2.8 * fps)} name="hook">
+          <Sequence durationInFrames={Math.round(2.8 * fps)} name="hook" track="text">
             <Hook text={short.hook} frames={Math.round(2.8 * fps)} />
           </Sequence>
         ) : null}
