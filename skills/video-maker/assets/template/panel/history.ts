@@ -15,6 +15,24 @@ function copies(root: string, kind: RegExp): string[] {
 
 export const snapshots = (root: string): string[] => copies(root, /^\d/);
 
+function listFiles(base: string): Set<string> {
+  const out = new Set<string>();
+  if (!fs.existsSync(base)) return out;
+  for (const e of fs.readdirSync(base, {recursive: true, withFileTypes: true})) {
+    if (e.isFile()) out.add(path.relative(base, path.join(e.parentPath, e.name)));
+  }
+  return out;
+}
+
+/** Not fs.cpSync: on Windows, some versions of Node end the process without a word when the path has an accent. */
+function copyFiles(from: string, to: string): void {
+  for (const rel of listFiles(from)) {
+    const target = path.join(to, rel);
+    fs.mkdirSync(path.dirname(target), {recursive: true});
+    fs.copyFileSync(path.join(from, rel), target);
+  }
+}
+
 /** Copies what a request may change to .history/<prefix><date> and keeps only the latest of its kind. */
 function copyProject(root: string, prefix: string): string {
   const d = new Date();
@@ -24,22 +42,13 @@ function copyProject(root: string, prefix: string): string {
   const dest = path.join(root, '.history', name);
   fs.mkdirSync(dest, {recursive: true});
   fs.copyFileSync(path.join(root, 'project.json'), path.join(dest, 'project.json'));
-  for (const dir of EDITABLE) if (fs.existsSync(path.join(root, dir))) fs.cpSync(path.join(root, dir), path.join(dest, dir), {recursive: true, preserveTimestamps: true});
+  for (const dir of EDITABLE) copyFiles(path.join(root, dir), path.join(dest, dir));
   for (const old of copies(root, prefix ? new RegExp(`^${prefix}`) : /^\d/).slice(0, -MAX_HISTORY)) fs.rmSync(old, {recursive: true, force: true});
   return dest;
 }
 
 export function snapshot(root: string, label: string): void {
   fs.writeFileSync(path.join(copyProject(root, ''), 'request.txt'), label.slice(0, 2000), 'utf-8');
-}
-
-function listFiles(base: string): Set<string> {
-  const out = new Set<string>();
-  if (!fs.existsSync(base)) return out;
-  for (const e of fs.readdirSync(base, {recursive: true, withFileTypes: true})) {
-    if (e.isFile()) out.add(path.relative(base, path.join(e.parentPath, e.name)));
-  }
-  return out;
 }
 
 /**

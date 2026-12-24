@@ -212,7 +212,7 @@ await step('the chat of the panel', async () => {
     const events = () => call('/api/events?since=0');
     await until('listening', async () => (await events()).chat.status === 'listening');
     await call('/api/request', {text: 'A "title" with `code` and $HOME', moment: '0:01'});
-    await agent.ended;
+    assert.equal(await agent.ended, 0, `chat.ts wait ended badly: ${agent.text}`);
     assert.match(agent.text, /about the moment 0:01 \(scene 1 "Opening"[^]*A "title" with `code` and \$HOME/);
     assert.equal((await call('/api/undo', {})).status, 409, 'no Undo in the middle of the work');
     await call('/api/request', {text: 'one more thing'});
@@ -227,12 +227,12 @@ await step('the chat of the panel', async () => {
     assert.equal((await call('/api/undo', {})).status, 200);
     assert.equal(read('project.json').title, title);
     assert.match(tool('chat', ['wait', '--timeout', '1']), /NOTHING YET/);
-    await next.ended;
+    assert.equal(await next.ended, 0, `chat.ts reply --wait ended badly: ${next.text}`);
     assert.match(next.text, /ANOTHER AGENT TOOK OVER/);
     const last = start('tools/chat.ts', 'wait', '--name', 'Last');
     await until('listening', async () => (await events()).chat.agent === 'Last');
     panel.child.kill();
-    await last.ended;
+    assert.equal(await last.ended, 0, `chat.ts wait ended badly: ${last.text}`);
     assert.match(last.text, /THE PANEL IS CLOSED/);
   } finally {
     panel.child.kill();
