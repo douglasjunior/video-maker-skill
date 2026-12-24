@@ -39,7 +39,7 @@ The repository is also a plugin, installed by Claude, Codex, GitHub Copilot, VS 
 | `.claude-plugin/marketplace.json` | Claude, Codex, GitHub Copilot, VS Code |
 
 These programs only offer an update when the **version** changes. A pull request that touches `skills/` has to raise `version` in the two `plugin.json`
-files; the tests check it. To try the plugin before publishing:
+files and at the top of `SKILL.md`, where the agent reads it; the tests check it. To try the plugin before publishing:
 
 ```bash
 claude plugin validate .

@@ -20,7 +20,7 @@ test('the documents mention only guides, tools and options that exist', () => {
   for (const file of documents) {
     const text = read(file);
     const where = path.basename(file);
-    for (const [, name] of text.matchAll(/(?:docs\/|references\/|`)([a-z][a-z0-9-]+\.md)/g)) {
+    for (const [, name] of text.matchAll(/(?:(?<!main\/)docs\/|references\/|`)([a-z][a-z0-9-]+\.md)/g)) {
       if (!REFERENCES.includes(name) && name !== 'summary.md') problems.push(`${where}: guide ${name}`);
     }
     for (const [, tool, rest] of text.matchAll(/\b([a-z]+(?:_[a-z]+)*)\.ts\b([^\n`]*)/g)) {

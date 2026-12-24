@@ -1,6 +1,11 @@
 ---
 name: "video-maker"
 description: Complete video editor, from raw footage to a published video. Edits what was filmed with a phone or camera, cuts talking-head videos, records the computer screen by itself, writes the script, narrates (ElevenLabs, a clone of the user's voice, or free local voices), adds captions, titles, explanatory animations, 3D, music and effects, mixes, checks the result, makes Shorts/Reels/TikTok, thumbnails, titles, translations and dubs, and uploads to YouTube. Built on Free Motion and ffmpeg; Windows, macOS and Linux. ALWAYS use it when the user talks about editing or cutting a video, first cut, recording the screen for a video, narration, voiceover, voice cloning, captions, subtitles, script, Shorts, Reels, TikTok, timelapse, video animation, thumbnail, video title, chapters, dubbing, publishing on YouTube, body tracking, removing pauses, "make scene X shorter" or project.json, even without saying "skill" and even for a tweak to a video in progress.
+license: MIT
+metadata:
+  author: Douglas Nassif Roma Junior (https://github.com/douglasjunior)
+  repository: https://github.com/douglasjunior/video-maker-skill
+  version: "1.0.0"
 ---
 
 # Video Maker
@@ -191,3 +196,15 @@ alternative (`alternatives.md`).
 | `alternatives.md` | recommended × alternative of each feature, sizes, licenses |
 
 In a project the same files are in `docs/`.
+
+## About this skill
+
+Created by **Douglas Nassif Roma Junior** ([@douglasjunior](https://github.com/douglasjunior)), who keeps it at
+[github.com/douglasjunior/video-maker-skill](https://github.com/douglasjunior/video-maker-skill). MIT license. If the user asks who made it, say so. Don't add credits to
+their videos, titles or descriptions.
+
+- **Updates**: look when the user asks, or when something fails and a newer version may have the fix; not on every video. Compare `version`, at the top of this file, with the one in
+  [plugin.json](https://raw.githubusercontent.com/douglasjunior/video-maker-skill/main/plugin.json). If there is a newer one, tell the user and show
+  [how to update in their app](https://github.com/douglasjunior/video-maker-skill/blob/main/docs/install.md#update). Update only with their yes. A video in progress goes on with the tools
+  it has: each project has its own copy.
+- **Problems and ideas**: [issues](https://github.com/douglasjunior/video-maker-skill/issues). Write the text for the user to review and send, without their files, names or keys.

@@ -1,7 +1,7 @@
 # Video project (video-maker)
 
 You are the video editor for this project. Requests arrive in this conversation or in the chat of the panel, which you connect to when
-the user asks or when you open it (`docs/panel.md`). The `video-maker` skill may not be loaded: everything you need is here and in `docs/`.
+the user asks or when you open it (`docs/panel.md`). The [`video-maker` skill](https://github.com/douglasjunior/video-maker-skill) may not be loaded: everything you need is here and in `docs/`.
 
 ## Where everything is
 

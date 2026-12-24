@@ -11,12 +11,15 @@ const PAGES = ['README', 'docs/install'];
 const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((m) => m[1]);
 const anchor = (heading: string) => heading.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/ /g, '-');
 
-test('the plugin has the same name, version and description everywhere', () => {
+test('the plugin and the skill have the same name, version, author and description everywhere', () => {
   const [plugin, claude] = [json('plugin.json'), json('.claude-plugin/plugin.json')];
   const marketplace = json('.claude-plugin/marketplace.json');
   for (const key of ['name', 'version', 'description', 'license']) assert.equal(claude[key], plugin[key], key);
   assert.deepEqual(marketplace.plugins.map((p: {name: string; source: string}) => [p.name, p.source]), [[plugin.name, './']]);
-  assert.ok(fs.existsSync(path.join(ROOT, 'skills', plugin.name, 'SKILL.md')));
+  const header = read(`skills/${plugin.name}/SKILL.md`).split('---')[1];
+  const field = (name: string) => new RegExp(`^ *${name}: "?(.*?)"?$`, 'm').exec(header)?.[1];
+  for (const key of ['name', 'version', 'license', 'repository']) assert.equal(field(key), plugin[key], `SKILL.md: ${key}`);
+  assert.equal(field('author'), `${plugin.author.name} (${plugin.author.url})`);
 });
 
 test('the pages for users say the same in the three languages', () => {
