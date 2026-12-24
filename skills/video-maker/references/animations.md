@@ -48,5 +48,5 @@ export const Doors = ({width, height, cues, labels}: AnimationProps & {labels: s
 - In vertical, stack instead of shrinking.
 - Use the project's fonts and colors (`src/theme.ts`). A video has one look; the title, the animation and the thumbnail share it.
 
-Every value depends only on the frame (`useCurrentFrame`, `spring` from `src/spring.ts`, `interpolate`): the same frame must be
+Every value depends only on the frame (`useCurrentFrame`, `spring`, `interpolate`): the same frame must be
 identical in the preview and in the export.

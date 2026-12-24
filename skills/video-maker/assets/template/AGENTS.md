@@ -61,7 +61,7 @@ If the recommended option of a feature isn't available, say so in 1 line and off
 6. "Shorter" on a scene with narration: trim shots, reduce the scene's `narration.padBefore/padAfter` (0.15/0.25) and, if still needed,
    tighten the text and regenerate: the scene must actually get shorter.
 7. Speed > 8× → `speed_up.ts`. Zoom ≤ 1.35. Moments of risk, decision or proof at 1×.
-8. Animations in code: only `useCurrentFrame()`, `spring()` (`src/spring.ts`), `interpolate()`; never `useFrame()`, the clock or
+8. Animations in code: only `useCurrentFrame()`, `spring()`, `interpolate()`; never `useFrame()`, the clock or
    unseeded `Math.random()`.
 9. **Before replying**: the JSON must be valid and `timeline.ts` must run without errors; if you touched `src/`, run `npx tsc --noEmit`.
    Resolve the warnings you caused.

@@ -35,8 +35,7 @@ with `{"type":"scene3d","scene":"Name","props":{...},"screen":"full"|"window"}`.
 ```tsx
 // src/scenes3d/ExplodedView.tsx
 import React from 'react';
-import {interpolate, useCurrentFrame, useVideoConfig} from 'freemotion';
-import {spring} from '../spring';
+import {interpolate, spring, useCurrentFrame, useVideoConfig} from 'freemotion';
 import {BaseScene} from './util';
 
 export type Props = {spread?: number; start?: number};

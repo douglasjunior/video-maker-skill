@@ -1,6 +1,5 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {AbsoluteFill, continueRender, delayRender, interpolate, random, staticFile, useCurrentFrame, useVideoConfig} from 'freemotion';
-import {spring} from '../spring';
+import {AbsoluteFill, continueRender, delayRender, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig} from 'freemotion';
 import {ThreeCanvas} from '@free-motion/three';
 import {useThree} from '@react-three/fiber';
 import * as THREE from 'three';

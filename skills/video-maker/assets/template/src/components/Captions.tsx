@@ -1,6 +1,5 @@
 import React, {useMemo} from 'react';
-import {AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig} from 'freemotion';
-import {spring} from '../spring';
+import {AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig} from 'freemotion';
 import type {Word} from '../types';
 import {CAPTION_SIZE, captionBottom, useVisual} from '../context';
 import {colors, font} from '../theme';

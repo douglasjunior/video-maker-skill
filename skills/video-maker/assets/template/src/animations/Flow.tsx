@@ -1,6 +1,5 @@
-import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {AbsoluteFill, spring, useCurrentFrame, useVideoConfig} from 'freemotion';
 import {useVisual} from '../context';
-import {spring} from '../spring';
 import {colors, font} from '../theme';
 import {type AnimationProps, cue} from './registry';
 

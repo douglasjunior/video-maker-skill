@@ -1,6 +1,5 @@
 import React from 'react';
-import {AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig} from 'freemotion';
-import {spring} from '../spring';
+import {AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig} from 'freemotion';
 import {aboveCaptions, useVisual} from '../context';
 import {colors, font} from '../theme';
 

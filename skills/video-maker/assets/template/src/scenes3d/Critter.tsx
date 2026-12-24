@@ -1,6 +1,5 @@
 import React from 'react';
-import {random, useCurrentFrame, useVideoConfig} from 'freemotion';
-import {spring} from '../spring';
+import {random, spring, useCurrentFrame, useVideoConfig} from 'freemotion';
 
 // Procedural 3D critter (no file, no third-party license): round body, big blinking eyes,
 // antennas with a glowing ball, little waving arms and small hops with "squash & stretch".

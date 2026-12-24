@@ -99,7 +99,7 @@ Without an NVIDIA GPU (Mac, regular laptop) it's not worth it: stick with RVM.
 |---|---|---|
 | WebGL (3D) | `angle` (GPU) | `--gl swangle` (CPU, always works, 2–3× slower) |
 | Render browser | Chrome Headless Shell (`--prepare-browser --download`, ~100 MB) | `--browser` pointing to an installed Chrome/Chromium |
-| Parallel tabs | up to 4 (more was slower in tests) | `--concurrency 2` on a PC with little RAM; `--fast` for a draft |
+| Parallel tabs | up to 4 (more was slower in tests) | fewer open by themselves when memory runs low; `--fast` for a draft |
 
 ## Phone clips
 

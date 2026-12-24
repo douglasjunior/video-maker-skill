@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {computeTimeline, duckedVolume, estimateWords, findWord, joinSpeech, sceneCompositionId} from '../../skills/video-maker/assets/template/src/timeline';
-import {spring} from '../../skills/video-maker/assets/template/src/spring';
 import type {Project, Scene} from '../../skills/video-maker/assets/template/src/types';
 
 const FPS = 30;
@@ -57,13 +56,6 @@ test('the music does not come up in the short pauses of the speech', () => {
   assert.deepEqual(speech, [[0, 90], [300, 330]]);
   assert.equal(duckedVolume(45, speech, FPS, 0.25, 0.07, 0.5), 0.07);
   assert.equal(duckedVolume(200, speech, FPS, 0.25, 0.07, 0.5), 0.25);
-});
-
-test('springs stay finite and settle when asked', () => {
-  for (const damping of [5, 20, 200, 1000]) {
-    assert.ok(Math.abs(spring({frame: 100000, fps: 60, config: {damping}}) - 1) < 1e-3, `damping ${damping}`);
-    assert.ok(Math.abs(spring({frame: 40, fps: 30, config: {damping}, durationInFrames: 40}) - 1) < 0.01, `damping ${damping} in 40 frames`);
-  }
 });
 
 test('a clip over the speech lasts what its footage has, muted', () => {

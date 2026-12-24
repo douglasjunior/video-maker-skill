@@ -155,8 +155,6 @@ async function renderPictures(root: string, ids: string[], folder: string, quali
   const args = [...freemotionCommand(root), 'render', ...ids, '--out-dir', folder, '--muted', '--progress', 'json', '--no-download'];
   args.push('--browser-executable', quality.browser, '--concurrency', String(quality.concurrency), '--image-format', 'jpeg');
   args.push(...(quality.draft ? ['--scale', '0.5', '--crf', '28', '--jpeg-quality', '70'] : ['--crf', '18', '--jpeg-quality', '92']));
-  // decoded frames of the clips: enough to be fast, without starving a Studio that is open
-  args.push('--video-cache-mb', String(Math.round(Math.max(512, Math.min(4096, os.totalmem() / 6 / 1024 ** 2)))));
   if (quality.gl) args.push('--gl', quality.gl);
   if (frames) args.push('--frames', `${frames[0]}-${frames[1]}`);
   const proc = spawnProcess(args, {cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env, FORCE_COLOR: '0'}});
@@ -181,7 +179,11 @@ async function renderPictures(root: string, ids: string[], folder: string, quali
       if (event.phase === 'error') log += `${event.message}\n`;
     }
   });
-  proc.stderr!.on('data', (d: Buffer) => (log += d.toString('utf-8')));
+  proc.stderr!.on('data', (d: Buffer) => {
+    const text = d.toString('utf-8');
+    if (/low on memory/i.test(text)) console.log('⚠ the machine is low on memory: the export goes on, slower. Closing other programs helps');
+    log += text;
+  });
   const code = await new Promise<number>((resolve) => {
     proc.on('error', () => resolve(1));
     proc.on('close', (c) => resolve(c ?? 1));
