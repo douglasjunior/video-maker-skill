@@ -138,6 +138,18 @@ function cleanCache(folder: string): void {
 
 const renderError = (log: string): string => `the render failed:\n${log.trim().slice(-3000)}${/webgl|\bgl\b|gpu|three/i.test(log) ? '\nIf it is a 3D scene, try --gl swangle.' : ''}`;
 
+/**
+ * Free Motion reuses its last bundle while the files in it are the same, and may not see a short created since then
+ * (on Windows it never does). A newer date in shorts/index.ts, which is in every bundle, makes it look again.
+ */
+function noticeNewShorts(root: string): void {
+  const index = path.join(root, 'shorts', 'index.ts');
+  if (!fs.existsSync(index)) return;
+  const changed = (file: string) => Math.max(fs.statSync(file).mtimeMs, fs.statSync(file).ctimeMs);
+  const shorts = fs.readdirSync(path.dirname(index)).filter((f) => f.endsWith('.json'));
+  if (shorts.some((f) => changed(path.join(root, 'shorts', f)) >= fs.statSync(index).mtimeMs)) fs.utimesSync(index, new Date(), new Date());
+}
+
 /** Renders compositions, muted, to `<folder>/<id>.mp4`. One build and one browser for all of them. */
 async function renderPictures(root: string, ids: string[], folder: string, quality: Quality, total: number, frames?: [number, number]): Promise<void> {
   const args = [...freemotionCommand(root), 'render', ...ids, '--out-dir', folder, '--muted', '--progress', 'json', '--no-download'];
@@ -296,6 +308,7 @@ async function main(): Promise<void> {
     fail(`--composition: "${wanted}" is not in project.json → "shorts". For shorts/NAME.json use --edit shorts/NAME.json`);
   }
 
+  noticeNewShorts(root);
   if (still.values) {
     if (!still.values.length) fail('--still: say at least one time', 2);
     if (wanted) fail('--still works on the whole edit, not on an excerpt');

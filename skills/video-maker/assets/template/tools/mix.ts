@@ -329,6 +329,10 @@ function soundsOf(root: string, project: Project, timeline: Timeline, voices: Vo
   return cues.sort((a, b) => a.start - b.start);
 }
 
+/** Whether anything in the project should make a sound. */
+export const makesSound = (root: string, project: Project, timeline: Timeline): boolean =>
+  timeline.scenes.some((sc) => sc.narration) || soundsOf(root, project, timeline, []).length > 0;
+
 export async function mixAudio(root: string, project: Project, timeline: Timeline, output: string, opts: MixOptions = {}): Promise<MixResult> {
   const [firstFrame, endFrame] = opts.range ?? [0, timeline.total];
   const begin = at(firstFrame / timeline.fps);

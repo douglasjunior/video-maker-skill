@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 import {type OverlayCalc, type Timeline, computeTimeline} from '../src/timeline';
 import type {Project} from '../src/types';
 import {cli, editName, fail, ffprobe, fraction, isMain, mmss, projectRoot, readFrames, readProject, requireFfmpeg, run, safeName, setupConsole} from './common';
-import {measureLoudness} from './mix';
+import {makesSound, measureLoudness} from './mix';
 import {type PageImage, escapeHtml, photographPages} from './page_image';
 
 const HELP = `usage: check_video.ts [-h] [--edit FILE] [--video FILE] [--no-sheets] [--browser BROWSER]
@@ -26,6 +26,7 @@ Checks the exported file. Problems (✗) must be fixed; points to look at (•) 
 
 const SECONDS_PER_FRAME = 2.5; // one frame of the sheets every…
 const SHORTEST_SHOT = 0.3; // s
+const SILENT = -60; // LUFS
 const SHEET_FRAMES = 20;
 
 type Finding = {serious: boolean; text: string};
@@ -96,11 +97,14 @@ async function checkWaveform(file: string): Promise<Finding[]> {
   return Object.entries(bad).flatMap(([what, times]) => (times.length ? [{serious: true, text: `${what} at ${times.slice(0, 5).map(at).join(', ')}${times.length > 5 ? ` and ${times.length - 5} more` : ''}`}] : []));
 }
 
-function checkSound(file: string, project: Project | null): Finding[] {
+function checkSound(root: string, file: string, project: Project | null): Finding[] {
   const findings: Finding[] = [];
   const {integrated, truePeak} = measureLoudness(file);
   const target = project?.loudness?.target ?? -14;
-  if (!Number.isFinite(integrated)) return [{serious: true, text: 'the sound track is silent'}];
+  if (!(integrated > SILENT)) {
+    const onPurpose = project && !makesSound(root, project, computeTimeline(project));
+    return [onPurpose ? {serious: false, text: 'the video has no sound, and nothing in the project makes any'} : {serious: true, text: 'the sound track is silent'}];
+  }
   if (Math.abs(integrated - target) > 1.5) findings.push({serious: !!project, text: `loudness ${integrated} LUFS (target ${target})`});
   if (truePeak > -1) findings.push({serious: !!project, text: `true peak ${truePeak} dBTP: it may distort after the platform compresses it (keep it under -1)`});
   const log = detect(file, '-af', 'silencedetect=noise=-50dB:d=2');
@@ -192,7 +196,7 @@ async function main(): Promise<void> {
   if (!fs.existsSync(file)) fail(`${path.relative(process.cwd(), file)} does not exist. Export it first: node --import tsx tools/render.ts`);
 
   const {findings, duration, portrait} = checkFormat(file, project, timeline);
-  findings.push(...checkPicture(file), ...checkSound(file, project), ...(await checkWaveform(file)));
+  findings.push(...checkPicture(file), ...checkSound(root, file, project), ...(await checkWaveform(file)));
   for (const sc of timeline?.scenes ?? []) for (const w of sc.warnings) findings.push({serious: false, text: `${sc.scene.id}: ${w}`});
 
   console.log(`${path.relative(process.cwd(), file)} — ${mmss(duration)}`);

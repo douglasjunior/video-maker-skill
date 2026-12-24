@@ -80,20 +80,20 @@ export const Scene: React.FC<{scn: SceneCalc; project: Project; noCaptions?: boo
   return (
     <AbsoluteFill style={{background: colors.graphite}}>
       {scn.shots.map((sc, i) => (
-        <Sequence key={`t${i}`} from={sc.from} durationInFrames={sc.frames} name={sc.frozen ? 'frozen (missing image)' : `shot ${sc.index + 1}`}>
+        <Sequence key={`t${i}`} from={sc.from} durationInFrames={sc.frames}>
           <Shot sc={sc} narration={scn.narration} />
         </Sequence>
       ))}
 
       {scn.narration && narr?.file && !scn.narration.estimated ? (
-        <Sequence from={scn.narration.from} durationInFrames={scn.narration.frames + 2} name="narration" layout="none">
+        <Sequence from={scn.narration.from} durationInFrames={scn.narration.frames + 2} layout="none">
           <Audio src={staticFile(narr.file)} volume={narr.volume ?? 1} />
         </Sequence>
       ) : null}
 
       {sorted.map((oc) =>
         oc.overlay.type === 'effect' ? null : (
-          <Sequence key={`s${oc.index}`} from={oc.from} durationInFrames={oc.frames} name={`${oc.overlay.type}${'text' in oc.overlay ? `: ${String(oc.overlay.text).slice(0, 24)}` : ''}`}>
+          <Sequence key={`s${oc.index}`} from={oc.from} durationInFrames={oc.frames}>
             <OverlayView oc={oc} scn={scn} />
           </Sequence>
         ),

@@ -153,9 +153,10 @@ await step('a short created after the first export, and images of a moment', () 
   assert.match(tool('generate_shorts', ['--id', 'late', '--native']), /created shorts.late\.json/);
   tool('generate_shorts', ['--id', 'late', '--native'], {code: 1}); // never over one that exists
   const [{file: clip}] = read('analysis/clips.json').clips;
-  write('shorts/late.json', {...read('shorts/late.json'), title: 'Late', scenes: [{id: 'only', name: 'Only', mode: 'free', shots: [{clip, start: 0, end: 1.5}]}]});
+  write('shorts/late.json', {...read('shorts/late.json'), title: 'Late', music: undefined, originalAudio: 0, scenes: [{id: 'only', name: 'Only', mode: 'free', shots: [{clip, start: 0, end: 1.5}]}]});
   tool('render', ['--edit', 'shorts/late.json', ...gl]);
   assert.ok(fs.readdirSync(file('output')).some((f) => /^late.*\.mp4$/.test(f)));
+  assert.match(tool('check_video', ['--edit', 'shorts/late.json', '--no-sheets']), /has no sound[^]*OK: no technical problem/);
   tool('render', ['--still', '0:01', '2.5', ...gl]);
   assert.deepEqual(fs.readdirSync(file('output', 'stills')).sort(), ['video-0_01.png', 'video-2.5.png']);
 });

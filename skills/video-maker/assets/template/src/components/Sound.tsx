@@ -10,7 +10,7 @@ export const Effect: React.FC<{sound: string; from: number; volume?: number}> = 
   // the riser ends ON the animation frame: it starts earlier
   const lead = sound === 'riser' ? Math.round(RISER_LEAD * fps) : 0;
   return (
-    <Sequence from={from - lead} durationInFrames={Math.round(3 * fps)} name={`sound: ${sound}`} layout="none">
+    <Sequence from={from - lead} durationInFrames={Math.round(3 * fps)} layout="none">
       <Audio src={staticFile(`sfx/${sound}.wav`)} volume={volume} />
     </Sequence>
   );
