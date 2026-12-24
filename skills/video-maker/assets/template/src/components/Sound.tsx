@@ -1,16 +1,18 @@
 import React from 'react';
 import {Audio, Sequence, staticFile, useCurrentFrame, useVideoConfig} from 'freemotion';
-import {DUCK_RAMP, RISER_LEAD, duckedVolume} from '../timeline';
+import {DUCK_RAMP, RISER_LEAD, SOUND_SECONDS, duckedVolume} from '../timeline';
 
-export const SOUNDS = ['whoosh', 'pop', 'click', 'riser', 'ding', 'swoosh-short'] as const;
+/** Shorter than this, a sound could not be read or clicked in the timeline of the Studio. */
+const SHORTEST_BLOCK = 1; // s
 
-/** Short sound effect (library in public/sfx, see public/sfx/LICENSE.md). */
+/** Sound effect of public/sfx (see LICENSE.md there). One that is not from the library may be long: it plays until the scene ends. */
 export const Effect: React.FC<{sound: string; from: number; volume?: number}> = ({sound, from, volume = 0.6}) => {
   const {fps} = useVideoConfig();
   // the riser ends ON the animation frame: it starts earlier
   const lead = sound === 'riser' ? Math.round(RISER_LEAD * fps) : 0;
+  const seconds = SOUND_SECONDS[sound];
   return (
-    <Sequence from={from - lead} durationInFrames={Math.round(3 * fps)} name={sound} track="sound" layout="none">
+    <Sequence from={from - lead} durationInFrames={seconds ? Math.ceil(Math.max(seconds, SHORTEST_BLOCK) * fps) : undefined} name={sound} track="sound" layout="none">
       <Audio src={staticFile(`sfx/${sound}.wav`)} volume={volume} />
     </Sequence>
   );

@@ -99,7 +99,7 @@ Until the narration is generated, the duration is estimated (text ÷ 15 characte
 
 Fields common to all: `type`, `at` (s from the scene start) **or** `onWord` (enters when the speech says
 that word — accent/case insensitive, accepts a prefix and multiple words), `duration` (default: until the end of the
-scene), `offset` (s added to `onWord`; negative = earlier), `sound` (effect on entry: `whoosh`, `swoosh-short`, `pop`, `click`, `riser`, `ding`), `soundVolume` (0.6).
+scene), `offset` (s added to `onWord`; negative = earlier), `sound` (effect on entry: `whoosh`, `swoosh-short`, `pop`, `click`, `riser`, `ding`, or the name of any `.wav` you put in `public/sfx/`), `soundVolume` (0.6).
 Use `*asterisks*` in texts to paint words with the accent color.
 
 | `type` | Fields | Effect |
@@ -128,7 +128,8 @@ list/strip → title → hook → captions.
 
 Implemented only in `src/timeline.ts`; `tools/timeline.ts` imports it, so what the tools print is what is drawn:
 
-- **No narration**: duration = sum of the shots, each `(end − start) / speed`.
+- **No narration**: duration = sum of the shots, each `(end − start) / speed`. Without shots either (only animations and texts), the scene ends with its last
+  overlay (`at` + `duration`), so give every overlay a `duration`. With none, 3 s.
 - **With narration**: target = padBefore (0.4) + audio duration + padAfter (0.6) — the pads can be
   set per scene in `narration`.
   - `speedup` (default): if the shots exceed the target, they all speed up equally until they fit.
@@ -200,6 +201,18 @@ Implemented only in `src/timeline.ts`; `tools/timeline.ts` imports it, so what t
       "narration": {"text": "I switched off the breaker. Both routers stayed on."},
       "notes": "Confirm the measured battery life before mentioning it in the script."
     }
+  ]
+}
+```
+
+A scene without footage or voice, only drawing, text and sound:
+
+```json
+{
+  "id": "how", "name": "How it gets there", "shots": [],
+  "overlays": [
+    {"type": "animation", "name": "Flow", "at": 0, "duration": 5, "props": {"steps": [{"label": "Panel"}, {"label": "Battery"}, {"label": "House"}]}},
+    {"type": "title", "text": "From the sun to the outlet", "at": 0.3, "duration": 4.2, "sound": "whoosh"}
   ]
 }
 ```

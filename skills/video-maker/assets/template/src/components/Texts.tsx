@@ -1,7 +1,7 @@
 import React from 'react';
 import {AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig} from 'freemotion';
 import {aboveCaptions, useVisual} from '../context';
-import {colors, font} from '../theme';
+import {colors, font, translucent} from '../theme';
 
 /** Smooth exit over the last frames of an overlay. */
 export const useExitFade = (frames: number, dur = 8) => {
@@ -70,7 +70,7 @@ export const Title: React.FC<{text: string; subtitle?: string; style?: 'opening'
           <div
             style={{
               marginTop: 10 * k,
-              background: 'rgba(29,32,36,0.88)',
+              background: translucent(colors.graphite, 0.88),
               color: colors.paper,
               fontFamily: font.title,
               fontWeight: 800,
@@ -98,7 +98,7 @@ export const Title: React.FC<{text: string; subtitle?: string; style?: 'opening'
       style={{
         justifyContent: 'center',
         alignItems: 'center',
-        background: `radial-gradient(ellipse at center, rgba(29,32,36,${0.35 * out}) 0%, rgba(29,32,36,${0.75 * out}) 100%)`,
+        background: `radial-gradient(ellipse at center, ${translucent(colors.graphite, 0.35 * out)} 0%, ${translucent(colors.graphite, 0.75 * out)} 100%)`,
       }}
     >
       <div style={{textAlign: 'center', opacity: e * out, transform: `scale(${0.92 + 0.08 * e})`, maxWidth: '86%'}}>
@@ -145,7 +145,7 @@ export const InfoText: React.FC<{text: string; subtitle?: string; side?: 'left' 
     >
       <div style={{display: 'flex', opacity: out, transform: `translateX(${(1 - e) * dir * 80 * k}px)`}}>
         <div style={{width: 10 * k, background: accent, transform: `scaleY(${e})`, transformOrigin: 'bottom'}} />
-        <div style={{background: 'rgba(29,32,36,0.86)', padding: `${14 * k}px ${26 * k}px`, maxWidth: 900 * k, opacity: e}}>
+        <div style={{background: translucent(colors.graphite, 0.86), padding: `${14 * k}px ${26 * k}px`, maxWidth: 900 * k, opacity: e}}>
           <div style={{color: colors.paper, fontFamily: font.text, fontWeight: 700, fontSize: 46 * k, lineHeight: 1.15}}>
             <MarkedText text={text} color={accent} />
           </div>
@@ -172,7 +172,7 @@ export const Hook: React.FC<{text: string; frames: number}> = ({text, frames}) =
         justifyContent: vertical ? 'flex-start' : 'center',
         alignItems: 'center',
         paddingTop: vertical ? 300 * k : 0,
-        background: `linear-gradient(180deg, rgba(29,32,36,${0.7 * (1 - leave)}) 0%, rgba(29,32,36,0) 70%)`,
+        background: `linear-gradient(180deg, ${translucent(colors.graphite, 0.7 * (1 - leave))} 0%, ${translucent(colors.graphite, 0)} 70%)`,
       }}
     >
       <div

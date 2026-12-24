@@ -31,5 +31,8 @@ export const colors = {
   shadow: 'rgba(0,0,0,0.55)',
 };
 
+/** A color of the theme with some transparency (0..1). */
+export const translucent = (color: string, opacity: number) => `${color}${Math.round(Math.min(1, Math.max(0, opacity)) * 255).toString(16).padStart(2, '0')}`;
+
 /** reference size: everything scales from the frame's shorter side (1080 in 1920×1080) */
 export const scale = (width: number, height: number) => Math.min(width, height) / 1080;

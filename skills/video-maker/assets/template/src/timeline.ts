@@ -18,6 +18,8 @@ export const MIN_READING = 1.2; // s
 export const HOLD_DUCK = 2; // s
 /** a riser starts this much earlier, so that it ends ON the moment it announces */
 export const RISER_LEAD = 1.2; // s
+/** Length of the library effects (public/sfx), in seconds. */
+export const SOUND_SECONDS: Record<string, number> = {whoosh: 0.7, pop: 0.18, click: 0.06, riser: 1.24, ding: 1.4, 'swoosh-short': 0.3};
 /** a cut anchored to a word lands slightly before it: the image leads, the voice follows */
 export const CUT_LEAD = 0.1; // s
 

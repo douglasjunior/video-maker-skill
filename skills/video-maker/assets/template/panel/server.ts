@@ -259,12 +259,15 @@ function scenesData() {
     const live = sc.shots.filter((t) => !t.frozen);
     const badge = Math.max(0, ...live.map((t) => t.badge || 0));
     return {
-      n: sc.index + 1, id: sc.scene.id, name: sc.scene.name, start: round(sc.start / fps, 2),
+      n: sc.index + 1, id: sc.scene.id, name: sc.scene.name, start: round(sc.start / fps, 2), frame: sc.start,
       duration: round(sc.frames / fps, 2), narration: (sc.scene.narration?.text || '').trim().slice(0, 140),
       badge: badge ? round(badge, 1) : null, warnings: sc.warnings, shots: live.length,
     };
   });
-  return {title: proj.title ?? '', total: round(tl.total / fps, 2), scenes, warnings: tl.warnings};
+  return {
+    title: proj.title ?? '', total: round(tl.total / fps, 2), scenes, warnings: tl.warnings, composition: 'Video',
+    has: {edit: tl.scenes.length > 1, clips: tl.scenes.some((sc) => sc.shots.length > 0), narration: tl.scenes.some((sc) => sc.narration !== null)},
+  };
 }
 
 function clipsData() {

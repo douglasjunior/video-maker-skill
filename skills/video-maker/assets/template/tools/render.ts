@@ -44,7 +44,8 @@ const HELP = `usage: render.ts [-h] [--edit FILE] [--fast] [--segment START END]
                  [--no-cache] [--gl {${GL_CHOICES.join(',')}}] [--browser BROWSER] [--concurrency N]
                  [--prepare-browser] [--download]
 
-Exports the video. Only the scenes that changed are rendered again; a change of sound renders nothing.
+Exports the video. Only the scenes that changed are rendered again; a change of sound renders nothing, and one in src/
+renders everything.
 
   node --import tsx tools/render.ts                      # final video, output/<title>.mp4 (CRF 18)
   node --import tsx tools/render.ts --fast               # draft: half resolution, CRF 28

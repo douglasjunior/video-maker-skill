@@ -164,9 +164,8 @@ function main() {
   }
   console.log('\nNext steps:');
   if (!a.install) console.log('  0. Install the project dependencies (npm ci), with the user\'s authorization');
-  console.log(`  1. Copy the footage to ${path.join(destination, 'raw')}, or record the screen: node --import tsx tools/record_screen.ts --help`);
-  console.log('  2. node --import tsx tools/prepare_clips.ts && node --import tsx tools/analyze_clips.ts');
-  console.log('  3. node --import tsx panel/server.ts   (opens the panel in the browser)');
+  console.log(`  1. With footage: copy it to ${path.join(destination, 'raw')}, or record the screen (tools/record_screen.ts), and then\n     node --import tsx tools/prepare_clips.ts && node --import tsx tools/analyze_clips.ts\n     Only animations and texts: go straight to project.json (docs/project-json.md, docs/animations.md)`);
+  console.log('  2. node --import tsx panel/server.ts   (opens the panel in the browser)');
   console.log(JSON.stringify({ project: destination }));
   return 0;
 }

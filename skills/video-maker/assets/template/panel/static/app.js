@@ -161,30 +161,36 @@
     }
   });
   $('btStop').addEventListener('click', () => api('/api/stop', {}).catch(() => {}));
+  // only what makes sense for this video: `has` comes with the scenes
   const SUGGESTIONS = [
-    'Build the first cut',
-    'Make it more dynamic',
-    'Write the narration script',
-    'Generate narration for the changed scenes',
-    'Use the ElevenLabs voice',
-    'Use the Chatterbox voice (local)',
-    'Word-by-word captions',
-    'On-screen hook at the start',
-    'Highlight the part at this moment',
-    'Zoom in on the detail here',
-    'Timelapse this segment',
-    'Create a 60 s Short',
+    ['Build the first cut', (has) => !has.edit],
+    ['Make it more dynamic', (has) => has.edit],
+    ['On-screen hook at the start', (has) => has.edit],
+    ['Highlight the part at this moment', (has) => has.clips],
+    ['Zoom in on the detail here', (has) => has.clips],
+    ['Timelapse this segment', (has) => has.clips],
+    ['Generate narration for the changed scenes', (has) => has.narration],
+    ['Word-by-word captions', (has) => has.narration],
+    ['Add a narration', (has) => has.edit && !has.narration],
+    ['Add music', (has) => has.edit],
+    ['Create a 60 s Short', (has) => has.edit],
+    ['Make the thumbnail', (has) => has.edit],
   ];
   const suggestionBox = $('suggestions');
-  SUGGESTIONS.forEach((s) => {
-    const b = el('button', 'chip', s);
-    b.type = 'button';
-    b.addEventListener('click', () => {
-      text.value = text.value ? `${text.value.trim()} ${s.toLowerCase()}` : s;
-      text.focus();
+  function showSuggestions(has) {
+    const wanted = SUGGESTIONS.filter(([, when]) => when(has)).map(([s]) => s);
+    if ([...suggestionBox.children].map((b) => b.textContent).join() === wanted.join()) return;
+    suggestionBox.textContent = '';
+    wanted.forEach((s) => {
+      const b = el('button', 'chip', s);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        text.value = text.value ? `${text.value.trim()} ${s.toLowerCase()}` : s;
+        text.focus();
+      });
+      suggestionBox.appendChild(b);
     });
-    suggestionBox.appendChild(b);
-  });
+  }
 
   function insertIntoRequest(snippet) {
     const v = text.value;
@@ -202,6 +208,7 @@
       const d = await api('/api/scenes');
       $('projectTitle').textContent = d.title || '';
       document.title = `${d.title || 'Project'} · Video Maker`;
+      showSuggestions(d.has);
       const summary = $('scenesSummary');
       summary.textContent = `${d.scenes.length} scenes · ${mmss(d.total)}`;
       const list = $('sceneList');
@@ -220,6 +227,7 @@
         if (c.narration) bt.appendChild(el('div', 'scene-narr', c.narration));
         c.warnings.forEach((w) => bt.appendChild(el('div', 'scene-warning', w)));
         bt.addEventListener('click', () => {
+          showMoment(d.composition, c.frame);
           moment.value = mmss(c.start).replace(/\.\d$/, '');
           insertIntoRequest(`In scene ${c.n} (${c.name}):`);
         });
@@ -309,6 +317,10 @@
   $('btOutput').addEventListener('click', () => api('/api/open-output', {}).catch(() => {}));
 
   let studioMounted = false;
+  /** Takes the Studio to a frame. It is another site for the browser, so the only way in is its address. */
+  function showMoment(composition, frame) {
+    if (studioMounted) $('studio').src = `${$('studioLink').href}?composition=${encodeURIComponent(composition)}&frame=${frame}`;
+  }
   async function updateState() {
     try {
       const s = await api('/api/state');

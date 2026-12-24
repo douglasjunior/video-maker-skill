@@ -19,13 +19,15 @@ const LAYER: Record<string, number> = {
 };
 
 const fileName = (clip: string) => clip.replace(/^.*\//, '');
+/** "EnergyFlow" → "Energy flow" */
+const words = (component: string) => component.replace(/(?<=[a-z0-9])[A-Z]/g, (c) => ` ${c.toLowerCase()}`);
 
 /** What the timeline of the Studio calls an overlay. */
 function overlayName({overlay: o}: OverlayCalc): string {
   if ('text' in o && o.text) return String(o.text).replace(/\*/g, '');
   if (o.type === 'clip' && o.clip) return fileName(o.clip);
-  if (o.type === 'animation') return o.name;
-  return o.type === 'scene3d' ? o.scene : o.type;
+  if (o.type === 'animation') return words(o.name);
+  return words(o.type === 'scene3d' ? o.scene : o.type);
 }
 
 const TEXTS = ['title', 'infoText', 'list', 'hook', 'impactWord'];

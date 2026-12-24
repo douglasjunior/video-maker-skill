@@ -26,6 +26,8 @@ Find the route first: it says where to enter the path below. Mix routes when the
 | **F. Shorts from a video** | a long video, edited here or not | 3 → 7, one pilot first | `shorts.md` |
 | **G. Only packaging or publishing** | a finished video | 6 → 8 | `packaging.md`, `localization.md`, `publishing.md` |
 
+**No voice?** Skip phase 4: the texts on screen are the script, and the scenes last what their overlays last (`project-json.md` → Timing rule).
+
 A small request ("cut the first 10 seconds", "add captions") does not need the whole path: do it, check it, deliver it.
 For a plain cut of one file without anything else, ffmpeg alone is enough; don't create a project.
 
@@ -80,7 +82,7 @@ still images before animating. Open the panel (`node --import tsx panel/server.t
 
 ### 6. Check
 `quality.md`. `check_video.ts` finds black, frozen, silent, clipped, drifting; only eyes find a picture that says one thing
-while the voice says another. Fix, export again (only what changed is rendered) and check again.
+while the voice says another. Fix, export again (only what changed is rendered; a change in `src/` renders everything) and check again.
 
 ### 7–8. Derived and publish
 `shorts.md`, `packaging.md`, `localization.md`, `publishing.md`. Finish **one** pilot of each kind with the user before making

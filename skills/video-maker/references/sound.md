@@ -34,6 +34,8 @@ per source.
 
 `whoosh`, `swoosh-short`, `pop`, `click`, `riser`, `ding` (CC0, in `public/sfx/`). One each 5–10 s at most, and always with
 something that moves on screen. The `riser` starts before the element, so that it lands on it. If every title has a sound, none does.
+Other sounds: a `.wav` in `public/sfx/`, called by its name. In a video with neither voice nor music, the effects are the soundtrack: a quiet ambience under each
+scene (wind, room, space), more of them, and `loudness.target` around −16, because −14 is tiring with effects alone.
 
 ## Recorded voice
 

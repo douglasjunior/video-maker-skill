@@ -3,7 +3,7 @@ import {AbsoluteFill, Easing, Freeze, Img, Video, interpolate, staticFile, useCu
 import type {ShotCalc} from '../timeline';
 import {DUCK_RAMP, badgeText, duckedVolume} from '../timeline';
 import {useVisual} from '../context';
-import {colors, font} from '../theme';
+import {colors, font, translucent} from '../theme';
 
 type MediaProps = {
   sc: ShotCalc;
@@ -145,7 +145,7 @@ export const SpeedBadge: React.FC<{value: number}> = ({value}) => {
         alignItems: 'center',
         gap: 10 * k,
         padding: `${8 * k}px ${18 * k}px`,
-        background: 'rgba(29,32,36,0.82)',
+        background: translucent(colors.graphite, 0.82),
         border: `${3 * k}px solid ${accent}`,
         borderRadius: 6 * k,
         color: colors.paper,

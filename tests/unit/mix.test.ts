@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
-import {computeTimeline} from '../../skills/video-maker/assets/template/src/timeline';
+import {SOUND_SECONDS, computeTimeline} from '../../skills/video-maker/assets/template/src/timeline';
 import {mixAudio} from '../../skills/video-maker/assets/template/tools/mix';
 import type {Project, Shot} from '../../skills/video-maker/assets/template/src/types';
 
@@ -34,4 +34,14 @@ test('the sound of a clip keeps its place', async () => {
   near(await onset({start: 0, end: 4}), 1);
   near(await onset({start: 0.5, end: 4}), 0.5);
   near(await onset({start: 0, end: 4, speed: 0.4}), 2.5);
+});
+
+test('the timeline knows the real length of the library effects', () => {
+  const folder = path.join(__dirname, '..', '..', 'skills', 'video-maker', 'assets', 'template', 'public', 'sfx');
+  const seconds = (file: string) => {
+    const wav = fs.readFileSync(path.join(folder, file));
+    return wav.readUInt32LE(wav.indexOf('data') + 4) / wav.readUInt32LE(28); // bytes of sound / bytes per second
+  };
+  const real = Object.fromEntries(fs.readdirSync(folder).filter((f) => f.endsWith('.wav')).map((f) => [path.parse(f).name, Math.round(seconds(f) * 100) / 100]));
+  assert.deepEqual({...SOUND_SECONDS}, real);
 });
