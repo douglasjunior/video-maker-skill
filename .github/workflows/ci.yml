@@ -13,6 +13,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  version:
+    name: A change in the skill has a new version
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Claude, Codex and the others only offer an update when the version of the plugin changes
+      - env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          before=$(git show "$BASE:plugin.json" 2>/dev/null | jq -r .version)
+          now=$(jq -r .version plugin.json)
+          if ! git diff --quiet "$BASE...HEAD" -- skills/ && [ "$before" = "$now" ]; then
+            echo "::error file=plugin.json::skills/ changed: raise \"version\" in plugin.json and .claude-plugin/plugin.json (now $now)"
+            exit 1
+          fi
+
   test:
     strategy:
       fail-fast: false
