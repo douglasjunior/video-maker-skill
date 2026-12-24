@@ -15,11 +15,15 @@ import {
   PendingDownload,
   askAuthorization,
   download as downloadFile,
+  elevenLabsKey,
   fail,
+  freeFile,
   hashOf,
   importOptional,
   isMain,
   mediaDuration,
+  narrationFolder,
+  numArg,
   projectLanguage,
   projectRoot,
   publicPath,
@@ -27,24 +31,27 @@ import {
   pyRound,
   pythonCommand,
   readEnv,
+  readJson,
   readProject,
   requireFfmpeg,
   safeName,
+  saveJson,
   saveProject,
   setupConsole,
 } from './common';
+import {computeTimeline} from '../src/timeline';
 import {alignText, extractTarBz2, loadSherpa, transcribe} from './transcribe';
+import {type Translation, readTranslation, saveTranslation, translationFile} from './translation';
 
-const HELP = `usage: generate_narration.ts [-h] [--scenes [SCENES ...]] [--force] [--estimate]
-                             [--engine {elevenlabs,chatterbox,piper}] [--voice VOICE] [--model MODEL]
-                             [--reference REFERENCE] [--exaggeration EXAGGERATION] [--download]
-                             [--cfg CFG] [--language LANGUAGE]
+const HELP = `usage: generate_narration.ts [-h] [--edit FILE] [--lang LANG] [--scenes [SCENES ...]] [--force] [--estimate]
+                             [--takes N] [--pick N] [--engine {elevenlabs,chatterbox,piper}] [--voice VOICE]
+                             [--model MODEL] [--reference REFERENCE] [--exaggeration EXAGGERATION] [--cfg CFG]
+                             [--language LANGUAGE] [--download]
 
 Generates the scenes' narration (text in project.json → audio + timing of each word).
 
 Engines (project.json → "narration": {"engine": ...}):
-  elevenlabs  most natural synthetic voice. Key in .env (ELEVENLABS_API_KEY). with-timestamps endpoint,
-              with previous_text/next_text so the intonation carries over between scenes.
+  elevenlabs  the most natural voice, and the only paid one. Key: system keychain, or .env (docs/narration.md).
   chatterbox  local and free (Resemble AI, MIT). Optional Python extra: Python 3.9+ and
               pip install chatterbox-tts (tools/chatterbox_worker.py; another Python can be set with
               VIDEO_MAKER_CHATTERBOX_PYTHON). Sentence by sentence, optional reference voice (cloning)
@@ -52,47 +59,60 @@ Engines (project.json → "narration": {"engine": ...}):
   piper       lightweight alternative: local, free, fast even on a weak CPU, more "robotic" voice.
               npm packages sherpa-onnx-node + phonemizer (installed only with --download). Default voice
               by language: en_US-lessac-medium (en), pt_BR-faber-medium (pt) (~60 MB).
-  own         you record it: use transcribe.ts --scene ID --audio file
-
-Language: project.json "narration.language" (ISO 639-1, default "en"). Passed to Chatterbox (language_id)
-and to the transcription that times the words; picks Piper's default voice. ElevenLabs multilingual
-models handle any language — pick a voice that speaks it.
+  own         a recorded voice: use transcribe.ts --scene ID --audio file
 
 Choosing the engine: the project's "narration.engine" applies to all scenes; a scene can have its own
 ("narration": {"text": "...", "engine": "chatterbox"}). --engine/--voice/--reference on the command line
 apply to this run and are saved on the generated scenes.
 
-Only regenerates scenes whose text/voice changed (hash). Re-reads project.json before saving.
+Pronunciation: "narration": {"pronunciation": {"SQLite": "S Q Lite"}} changes only what the voice reads.
+Captions, on-screen text and word anchors keep the written form.
+
+Only scenes whose text or voice changed are generated. Audio is never replaced or deleted: each generation is a new
+file in public/narration/, and a sentence that was already generated (in any edit) is used again for free.
 
 Usage:
-  npx tsx tools/generate_narration.ts --estimate            # characters, minutes and credits
-  npx tsx tools/generate_narration.ts                       # generates what changed
-  npx tsx tools/generate_narration.ts --scenes assembly test --force
-  npx tsx tools/generate_narration.ts --engine chatterbox --reference narration/my_voice.wav
+  node --import tsx tools/generate_narration.ts --estimate            # characters, minutes and credits
+  node --import tsx tools/generate_narration.ts                       # generates what changed
+  node --import tsx tools/generate_narration.ts --scenes hook --takes 3   # three takes, to listen and choose
+  node --import tsx tools/generate_narration.ts --scenes hook --pick 2    # keeps the second one
+  node --import tsx tools/generate_narration.ts --lang es             # dub: creates translations/es.json, then narrates it
+  node --import tsx tools/generate_narration.ts --edit shorts/battery.json
 
 options:
   -h, --help            show this help message and exit
+  --edit FILE           edit to work on: project.json (default) or shorts/NAME.json
+  --lang LANG           narrates translations/LANG.json instead of the original text
   --scenes [SCENES ...]
                         scene ids (default: all with text)
   --force               regenerates even without changes
   --estimate            only computes characters/minutes/credits
+  --takes N             generates N takes of each scene (each one is charged); the first is used
+  --pick N              uses take N of the scenes given in --scenes, with the settings it was generated with
   --engine {elevenlabs,chatterbox,piper}
                         overrides project.narration.engine
   --voice VOICE         ElevenLabs voice id (overrides project/.env)
-  --model MODEL         ElevenLabs model (default eleven_multilingual_v2)
+  --model MODEL         ElevenLabs model (default eleven_v4)
   --reference REFERENCE
                         Chatterbox: reference audio in public/ (10–20 s of the voice to imitate)
   --exaggeration EXAGGERATION
                         Chatterbox: expressiveness 0.25–1 (default 0.5)
-  --download            authorizes downloading the models/packages (Piper ~60 MB, Chatterbox ~3 GB,
-                        Whisper for the timings) the first time — only after the user agrees
   --cfg CFG             Chatterbox: pace/adherence 0.2–0.8 (default 0.5)
   --language LANGUAGE   ISO 639-1 code (default: project.json narration.language or "en")
+  --download            authorizes downloading the models/packages (Piper ~60 MB, Chatterbox ~3 GB,
+                        Whisper for the timings) the first time — only after the user agrees
 `;
 
 const API = 'https://api.elevenlabs.io/v1';
-const DEFAULT_MODEL = 'eleven_multilingual_v2';
-const CREDITS_PER_CHARACTER: Record<string, number> = {eleven_multilingual_v2: 1.0, eleven_v3: 1.0, eleven_flash_v2_5: 0.5, eleven_turbo_v2_5: 0.5};
+const DEFAULT_MODEL = 'eleven_v4';
+/** Credits per character through the API (elevenlabs.io/docs/overview/models); the real cost is printed after each request. */
+const creditsPerCharacter = (model: string) => (/flash|turbo|conversational/.test(model) ? 0.5 : 1);
+/** Models that accept the neighboring sentences as context. v3 rejects them and the docs do not list them for v4. */
+const acceptsContext = (model: string) => /multilingual_v2|flash|turbo_v2/.test(model);
+/** multilingual_v2 detects the language by itself and refuses the parameter. */
+const acceptsLanguage = (model: string) => !/multilingual_v2/.test(model);
+/** Above this, a take tends to drift in tone and sound metallic. */
+const LONG_TEXT = 500;
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 type Word = {t: string; s: number; e: number};
@@ -128,10 +148,19 @@ function wordsFromAlignment(al: any): Word[] {
   return words.map((w) => ({t: w.t, s: pyRound(w.s, 3), e: pyRound(w.e, 3)}));
 }
 
-async function elevenlabs(key: string, voice: string, model: string, text: string, previous: string | null, following: string | null, settings: any): Promise<[Buffer, Word[]]> {
+/** Failures from before the request left: safe to try again without paying twice. */
+const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
+type ElevenLabsJob = {key: string; voice: string; model: string; text: string; previous: string | null; following: string | null; language?: string; settings: any};
+type Speech = {audio: Buffer; words: Word[]; credits: number};
+
+async function elevenlabs({key, voice, model, text, previous, following, language, settings}: ElevenLabsJob): Promise<Speech> {
   const body: any = {text, model_id: model};
-  if (previous) body.previous_text = previous.slice(-500);
-  if (following) body.next_text = following.slice(0, 500);
+  if (acceptsContext(model)) {
+    if (previous) body.previous_text = previous.slice(-500);
+    if (following) body.next_text = following.slice(0, 500);
+  }
+  if (language) body.language_code = language;
   if (settings) body.voice_settings = settings;
   const url = `${API}/text-to-speech/${encodeURIComponent(voice)}/with-timestamps?output_format=mp3_44100_128`;
   const data = JSON.stringify(body);
@@ -145,17 +174,21 @@ async function elevenlabs(key: string, voice: string, model: string, text: strin
         signal: AbortSignal.timeout(180_000),
       });
     } catch (e) {
+      const {code, message} = (e as any)?.cause ?? e;
+      if (!NOT_SENT.has(code)) throw new APIError(`the connection was lost after the request was sent (${message}). It may have been charged: check the usage page before trying again`);
       if (attempt < 4) {
         await sleep(2 ** attempt * 1000);
         continue;
       }
-      const cause = (e as any)?.cause?.message || (e as Error).message;
-      throw new APIError(`no connection to ElevenLabs: ${cause}`);
+      throw new APIError(`no connection to ElevenLabs: ${message}`);
     }
     if (res.ok) {
       const resp: any = await res.json();
-      const audio = Buffer.from(resp.audio_base64, 'base64');
-      return [audio, wordsFromAlignment(resp.alignment || resp.normalized_alignment || {})];
+      return {
+        audio: Buffer.from(resp.audio_base64, 'base64'),
+        words: wordsFromAlignment(resp.alignment || resp.normalized_alignment || {}),
+        credits: Number(res.headers.get('character-cost')) || text.length * creditsPerCharacter(model),
+      };
     }
     let detail = '';
     try {
@@ -166,7 +199,7 @@ async function elevenlabs(key: string, voice: string, model: string, text: strin
       /* no detail */
     }
     const code = res.status;
-    if (code === 401) throw new APIError('401 — ElevenLabs key is invalid or lacks text-to-speech permission. Check ELEVENLABS_API_KEY in .env.');
+    if (code === 401) throw new APIError('401 — ElevenLabs key is invalid or lacks text-to-speech permission. Check the key in the system keychain or in .env.');
     if (code === 429) {
       const wait = parseFloat(res.headers.get('Retry-After') || '') || 2 ** attempt * 3;
       console.log(`  429 — usage/concurrency limit (${detail || 'too many requests'}). Waiting ${pyFixed(wait, 0)}s…`);
@@ -182,6 +215,16 @@ async function elevenlabs(key: string, voice: string, model: string, text: strin
     throw new APIError(`${code} — ${detail || res.statusText}`);
   }
   throw new APIError('429 — persistent usage limit. Try again later or check your credits.');
+}
+
+// ------------------------------------------------------------------ pronunciation
+
+/** Text as the voice should read it: whole words of the map are replaced, the rest is untouched. */
+export function spokenText(text: string, pronunciation: Record<string, string> | undefined): string {
+  const written = Object.keys(pronunciation ?? {}).sort((a, b) => b.length - a.length);
+  if (!written.length) return text;
+  const escaped = written.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join('|')})(?![\\p{L}\\p{N}])`, 'gu'), (w) => pronunciation![w]);
 }
 
 // ------------------------------------------------------------------ sentences
@@ -514,6 +557,9 @@ async function main(): Promise<void> {
         download: {type: 'boolean', default: false},
         cfg: {type: 'string'},
         language: {type: 'string'},
+        lang: {type: 'string'},
+        takes: {type: 'string'},
+        pick: {type: 'string'},
       },
     });
   } catch (e) {
@@ -539,26 +585,50 @@ async function main(): Promise<void> {
     download: !!v.download,
     cfg: num('cfg', v.cfg),
     language: v.language ?? null,
+    lang: v.lang ?? null,
+    takes: numArg(v.takes, 1, '--takes', true),
+    pick: v.pick === undefined ? null : numArg(v.pick, 1, '--pick', true),
   };
+  if (a.takes < 1 || a.takes > 5) usageError('argument --takes: from 1 to 5');
   requireFfmpeg();
 
   const root = projectRoot();
   const env = readEnv(root);
-  let project = readProject(root) as any;
-  const glob = project.narration || {};
-  const language = a.language || projectLanguage(root);
+  const project = readProject(root) as any;
+  if (a.lang) updateTranslation(root, project, a.lang);
+  const translation = a.lang ? readTranslation(root, a.lang) : null;
+  const glob = {...project.narration, ...(translation && {pronunciation: undefined, ...translation.narration})};
+  const spoken = (text: string) => spokenText(text, glob.pronunciation);
 
-  /** Engine/voice of the scene: --engine/--voice on the command line > scene narration > project narration. */
-  const configFor = (c: any): any => {
-    const n = c.narration || {};
-    const engine = a.engine || n.engine || glob.engine || 'elevenlabs';
+  /** Narrations of this run: the scenes of the edit, or their translation. */
+  const lines: Line[] = (project.scenes || []).map((c: any) => {
+    const original = c.narration || {};
+    const narr = translation ? {voice: original.voice, model: original.model, settings: original.settings, ...translation.scenes[c.id]} : original;
+    return {id: c.id, narr, text: String(narr.text || '').trim()};
+  });
+  const chosen = (line: Line) => !a.scenes?.length || a.scenes.includes(line.id);
+  const unknown = (a.scenes ?? []).filter((id) => !lines.some((l) => l.id === id));
+  if (unknown.length) fail(`no such scene: ${unknown.join(', ')}`);
+
+  const folder = narrationFolder(root, a.lang);
+  const inPublic = (file: string) => path.relative(path.join(root, 'public'), file).split(path.sep).join('/');
+  const exists = (file?: string) => !!file && fs.existsSync(path.join(root, 'public', file));
+  const takes = readTakes(root);
+  const takesOf = (id: string) => takes.filter((t) => t.scene === id && path.posix.dirname(t.file) === inPublic(folder));
+
+  /** Engine/voice of the scene: command line > scene narration > project narration. */
+  const configFor = (n: any): any => {
+    const inherited = translation && ['own', 'none'].includes(glob.engine) ? undefined : glob.engine; // a recorded voice does not speak the translation
+    const engine = a.engine || n.engine || inherited || 'elevenlabs';
     const cfg: any = {engine};
     if (engine === 'none' || engine === 'own') return cfg;
-    const pick = (key: string, def: any) => (key in n ? n[key] : key in glob ? glob[key] : def);
+    const pick = (key: string, def: any) => n[key] ?? glob[key] ?? def;
+    const language = a.language || n.language || translation?.language || projectLanguage(root);
     if (engine === 'elevenlabs') {
       cfg.voice = a.voice || n.voice || glob.voice || env.ELEVENLABS_VOICE || '';
       cfg.model = a.model || n.model || glob.model || DEFAULT_MODEL;
-      cfg.settings = n.settings || glob.settings || null;
+      cfg.settings = pick('settings', null);
+      if (acceptsLanguage(cfg.model)) cfg.language = language.split('-')[0];
     } else if (engine === 'piper') {
       const voice = a.voice || n.voice || glob.voice || '';
       // the voice may be an ElevenLabs id from the project: only accept Piper-style names
@@ -573,147 +643,206 @@ async function main(): Promise<void> {
     return cfg;
   };
 
-  const scenes: any[] = project.scenes || [];
-  const texts: string[] = scenes.map((c) => String(c.narration?.text || '').trim());
-  const pending: [number, string, any][] = [];
-  const skipped: string[] = [];
-  scenes.forEach((c, i) => {
-    if (!texts[i] || (a.scenes && a.scenes.length && !a.scenes.includes(c.id))) return;
-    const cfg = configFor(c);
-    if (cfg.engine === 'none' || cfg.engine === 'own') {
-      skipped.push(c.id);
-      return;
+  if (a.pick !== null) {
+    if (!a.scenes?.length) fail('--pick needs --scenes: which scene uses this take?', 2);
+    for (const line of lines.filter(chosen)) {
+      const mine = takesOf(line.id);
+      const take = mine.find((t) => t.take === a.pick);
+      if (!take) fail(`${line.id}: there is no take ${a.pick} (${mine.length ? `there are: ${mine.map((t) => t.take).join(', ')}` : 'generate them with --takes N'})`);
+      if (take.generatedText !== line.text) fail(`${line.id}: take ${a.pick} says another text: "${take.generatedText}"`);
+      // the scene keeps the settings of the take: otherwise the next run would generate it again with those of the project
+      const current = configFor(line.narr);
+      const different = Object.entries(take.config).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(current[key]));
+      saveNarration(root, a.lang, line.id, {...narrationOf(take), ...Object.fromEntries(different)});
+      console.log(`  ${line.id}: take ${a.pick} (${pyFixed(take.duration, 1)}s)`);
     }
-    const h = hashOf(texts[i], cfg);
-    const narr = c.narration || {};
-    const f = narr.file;
-    const exists = !!f && fs.existsSync(path.join(root, 'public', f)) && fs.statSync(path.join(root, 'public', f)).isFile();
-    if (a.force || narr.hash !== h || !exists) pending.push([i, h, cfg]);
-  });
-
-  const totalChars = pending.reduce((s, [i]) => s + texts[i].length, 0);
-  const minutes = totalChars / 15 / 60;
-  if (skipped.length) console.log(`Own voice (not generated here — use transcribe.ts --scene ID --audio FILE): ${skipped.join(', ')}`);
-  if (a.estimate || !pending.length) {
-    const everything = texts.reduce((s, t) => s + t.length, 0);
-    console.log(`Scenes to generate: ${pending.length} of ${texts.filter(Boolean).length} with text`);
-    console.log(`Characters: ${totalChars} (whole project: ${everything}) ≈ ${pyFixed(minutes, 1)} min of speech`);
-    const el = pending.filter(([, , cfg]) => cfg.engine === 'elevenlabs');
-    if (el.length) {
-      const cred = el.reduce((s, [i, , cfg]) => s + texts[i].length * (CREDITS_PER_CHARACTER[cfg.model] ?? 1.0), 0);
-      console.log(`ElevenLabs: ≈ ${pyFixed(cred, 0)} credits (Free plan: 10k/month, no commercial use; Starter: 30k/month)`);
-    }
-    const pp = pending.filter(([, , cfg]) => cfg.engine === 'piper');
-    if (pp.length) console.log(`Piper (local, free, fast on CPU): ${pp.reduce((s, [i]) => s + texts[i].length, 0)} characters`);
-    const cb = pending.filter(([, , cfg]) => cfg.engine === 'chatterbox');
-    if (cb.length) {
-      console.log(`Chatterbox (local, free): ${cb.reduce((s, [i]) => s + texts[i].length, 0)} characters — on CPU it takes ~3–6× the speech duration`);
-    }
-    if (!pending.length && !a.estimate) console.log('Nothing changed — no narration to generate.');
     return;
   }
 
-  const key = env.ELEVENLABS_API_KEY || '';
-  if (pending.some(([, , cfg]) => cfg.engine === 'elevenlabs')) {
-    if (!key) {
-      fail('ELEVENLABS_API_KEY not configured. Copy .env.example to .env and paste your key ' +
-        '(elevenlabs.io → Settings → API Keys). Or use --engine chatterbox (local, free).', 2);
+  const jobs: Job[] = [];
+  const skipped: string[] = [];
+  for (const line of lines) {
+    if (!line.text || !chosen(line)) continue;
+    const cfg = configFor(line.narr);
+    if (cfg.engine === 'none' || cfg.engine === 'own') {
+      skipped.push(line.id);
+      continue;
     }
-    if (pending.some(([, , cfg]) => cfg.engine === 'elevenlabs' && !cfg.voice)) {
-      fail('missing voice id: set "narration.voice" in project.json or ELEVENLABS_VOICE in .env', 2);
+    const read = spoken(line.text);
+    const hash = read === line.text ? hashOf(line.text, cfg) : hashOf(line.text, cfg, read);
+    if (a.force || a.takes > 1 || line.narr.hash !== hash || !exists(line.narr.file)) jobs.push({line, hash, cfg, read});
+  }
+  const alreadyGenerated = (job: Job): Take | undefined => (a.force || a.takes > 1 ? undefined : takes.find((t) => t.hash === job.hash && t.generatedText === job.line.text));
+  const paid = jobs.filter((j) => !alreadyGenerated(j));
+
+  const characters = (list: Job[]) => list.reduce((s, j) => s + j.read.length, 0) * a.takes;
+  const by = (engine: string) => paid.filter((j) => j.cfg.engine === engine);
+  if (skipped.length) console.log(`Own voice (not generated here — use transcribe.ts --scene ID --audio FILE): ${skipped.join(', ')}`);
+  for (const {line, read} of paid) {
+    if (read.length > LONG_TEXT) console.log(`⚠ ${line.id}: ${read.length} characters in one take. Long takes drift and sound metallic: split it into scenes of up to ~350.`);
+  }
+  if (a.estimate || !jobs.length) {
+    console.log(`Scenes to generate: ${paid.length} of ${lines.filter((l) => l.text).length} with text${jobs.length > paid.length ? ` (+${jobs.length - paid.length} already generated, free)` : ''}`);
+    console.log(`Characters: ${characters(paid)} ≈ ${pyFixed(characters(paid) / 15 / 60, 1)} min of speech`);
+    if (by('elevenlabs').length) {
+      const credits = by('elevenlabs').reduce((s, j) => s + j.read.length * creditsPerCharacter(j.cfg.model), 0) * a.takes;
+      console.log(`ElevenLabs: ≈ ${pyFixed(credits, 0)} credits (plans and commercial use: docs/narration.md)`);
     }
+    if (by('piper').length) console.log(`Piper (local, free, fast on CPU): ${characters(by('piper'))} characters`);
+    if (by('chatterbox').length) console.log(`Chatterbox (local, free): ${characters(by('chatterbox'))} characters — on CPU it takes ~3–6× the speech duration`);
+    if (!jobs.length && !a.estimate) console.log('Nothing changed — no narration to generate.');
+    return;
   }
 
-  const folder = path.join(root, 'public', 'narration');
-  fs.mkdirSync(folder, {recursive: true});
-  const generated = new Map<string, any>();
+  let key = '';
+  if (by('elevenlabs').length) {
+    key = elevenLabsKey(env);
+    if (!key) {
+      fail('no ElevenLabs key: save it in the system keychain or in .env (docs/narration.md shows how; it is never typed in the chat). ' +
+        'Or use --engine chatterbox (local, free).', 2);
+    }
+    if (by('elevenlabs').some((j) => !j.cfg.voice)) fail('missing voice id: set "narration.voice" in project.json or ELEVENLABS_VOICE in .env', 2);
+  }
+
+  let generated = 0;
   let failures = 0;
+  let credits = 0;
   const chatterbox = new ChatterboxWorker(a.download);
+
+  /** Generates one take of a sentence, in a file of its own. */
+  const speak = async ({line, hash, cfg, read}: Job): Promise<Take> => {
+    const file = freeFile(folder, safeName(line.id), cfg.engine === 'elevenlabs' ? '.mp3' : '.wav');
+    const tmp = file.replace(/(\.\w+)$/, '.partial$1');
+    let words: Word[];
+    if (cfg.engine === 'elevenlabs') {
+      const i = lines.indexOf(line);
+      const previous = lines.slice(0, i).reverse().find((l) => l.text)?.text ?? null;
+      const following = lines.slice(i + 1).find((l) => l.text)?.text ?? null;
+      const speech = await elevenlabs({key, ...cfg, text: read, previous: previous && spoken(previous), following: following && spoken(following)});
+      credits += speech.credits;
+      words = speech.words;
+      fs.writeFileSync(tmp, speech.audio);
+    } else if (cfg.engine === 'piper') {
+      words = await piper(read, tmp, cfg.voice, cfg.speed, a.download);
+    } else {
+      const reference = cfg.reference ? publicPath(root, cfg.reference) : null;
+      await chatterbox.generate({sentences: sentences(read), out: tmp, reference, exaggeration: Number(cfg.exaggeration), cfg: Number(cfg.cfg), language: cfg.language});
+      words = (await transcribe(tmp, cfg.language, null, 'auto', false, a.download, read)).words;
+    }
+    fs.renameSync(tmp, file);
+    const take: Take = {
+      scene: line.id,
+      take: 1 + Math.max(0, ...takesOf(line.id).map((t) => t.take)),
+      file: inPublic(file),
+      duration: pyRound(mediaDuration(file), 3),
+      // the timings come back for what was read; captions and anchors use what is written
+      words: cfg.engine === 'chatterbox' || read !== line.text ? alignText(words, line.text) : words,
+      hash,
+      generatedText: line.text,
+      config: cfg,
+    };
+    saveJson(file.replace(/\.\w+$/, '.json'), take);
+    takes.push(take);
+    return take;
+  };
+
+  // what came from the command line is saved on the scene (otherwise the next run would go back to the project default)
+  const fromCommandLine = Object.fromEntries(
+    Object.entries({engine: a.engine, voice: a.voice, model: a.model, reference: a.reference, exaggeration: a.exaggeration, cfg: a.cfg, language: a.language}).filter(([, value]) => value !== null),
+  );
   try {
-    for (const [i, h, cfg] of pending) {
-      const c = scenes[i];
-      const text = texts[i];
-      console.log(`> ${c.id}: ${text.length} characters`);
-      const base = safeName(c.id);
-      let destination: string;
-      let words: Word[];
-      try {
-        if (cfg.engine === 'elevenlabs') {
-          const previous = texts.slice(0, i).reverse().find(Boolean) || null;
-          const following = texts.slice(i + 1).find(Boolean) || null;
-          const [audio, w] = await elevenlabs(key, cfg.voice, cfg.model, text, previous, following, cfg.settings);
-          words = w;
-          destination = path.join(folder, `${base}.mp3`);
-          const tmp = path.join(folder, `${base}.partial.mp3`);
-          fs.writeFileSync(tmp, audio);
-          fs.renameSync(tmp, destination);
-        } else if (cfg.engine === 'piper') {
-          destination = path.join(folder, `${base}.wav`);
-          const tmp = path.join(folder, `${base}.partial.wav`);
-          words = await piper(text, tmp, cfg.voice, cfg.speed, a.download);
-          fs.renameSync(tmp, destination);
-        } else {
-          destination = path.join(folder, `${base}.wav`);
-          const tmp = path.join(folder, `${base}.partial.wav`);
-          const ref = cfg.reference ? publicPath(root, cfg.reference) : null;
-          await chatterbox.generate({
-            sentences: sentences(text),
-            out: tmp,
-            reference: ref,
-            exaggeration: Number(cfg.exaggeration),
-            cfg: Number(cfg.cfg),
-            language: cfg.language,
-          });
-          fs.renameSync(tmp, destination);
-          words = alignText((await transcribe(destination, language, null, 'auto', false, a.download)).words, text);
+    for (const job of jobs) {
+      const {line} = job;
+      let take = alreadyGenerated(job);
+      if (take) console.log(`> ${line.id}: already generated (public/${take.file})`);
+      else {
+        console.log(`> ${line.id}: ${job.read.length} characters${a.takes > 1 ? ` × ${a.takes} takes` : ''}`);
+        try {
+          for (let n = 0; n < a.takes; n++) {
+            const made = await speak(job);
+            console.log(`  take ${made.take}: ${pyFixed(made.duration, 1)}s, ${made.words.length} words → public/${made.file}`);
+            take ??= made;
+          }
+        } catch (e) {
+          if (e instanceof PendingDownload) askAuthorization([e]);
+          if (e instanceof APIError) {
+            console.log(`  ERROR: ${e.message}`);
+            failures++;
+            if (e.message.includes('401')) break;
+          } else if (e instanceof MissingEngine) {
+            fail(`Chatterbox not installed (${e.message}). Alternatives in docs/alternatives.md (Narration): ElevenLabs, Chatterbox, ` +
+              "Piper or your own voice — install only with the user's authorization.", 2);
+          } else throw e;
         }
-      } catch (e) {
-        if (e instanceof PendingDownload) askAuthorization([e]);
-        if (e instanceof APIError) {
-          console.log(`  ERROR: ${e.message}`);
-          failures++;
-          if (e.message.includes('401')) break;
-          continue;
-        }
-        if (e instanceof MissingEngine) {
-          fail(`Chatterbox not installed (${e.message}). Alternatives in docs/alternatives.md (Narration): ElevenLabs, Chatterbox, ` +
-            "Piper or your own voice — install only with the user's authorization.", 2);
-        }
-        throw e;
       }
-      const dur = mediaDuration(destination);
-      // removes old files with another extension
-      for (const old of fs.readdirSync(folder)) {
-        const p = path.join(folder, old);
-        if (p !== destination && path.parse(old).name === base && ['.mp3', '.wav', '.m4a'].includes(path.extname(old))) fs.unlinkSync(p);
-      }
-      const g: any = {file: `narration/${path.basename(destination)}`, duration: pyRound(dur, 3), words, hash: h, generatedText: text, _text: text};
-      // what came from the command line is saved on the scene (otherwise the next run would go back to the project default)
-      const cli: [string, unknown][] = [['engine', a.engine], ['voice', a.voice], ['model', a.model], ['reference', a.reference], ['exaggeration', a.exaggeration], ['cfg', a.cfg]];
-      for (const [k, value] of cli) if (value !== null) g[k] = value;
-      generated.set(c.id, g);
-      console.log(`  ok: ${pyFixed(dur, 1)}s, ${words.length} words`);
+      if (!take) continue;
+      // one by one: an interrupted run keeps what is done
+      saveNarration(root, a.lang, line.id, {...narrationOf(take), ...fromCommandLine});
+      generated++;
     }
   } finally {
     chatterbox.close();
   }
-
-  if (generated.size) {
-    project = readProject(root) as any; // re-read: it may have been edited while generating
-    for (const c of project.scenes || []) {
-      const g = generated.get(c.id);
-      if (!g) continue;
-      const narr = (c.narration = c.narration || {});
-      if (String(narr.text || '').trim() !== g._text) {
-        console.log(`  ⚠ ${c.id}: the text changed during generation — run again for this scene`);
-        continue;
-      }
-      for (const [k, val] of Object.entries(g)) if (!k.startsWith('_')) narr[k] = val;
-    }
-    saveProject(root, project);
-  }
-  console.log(`Generated: ${generated.size}  Failures: ${failures}`);
+  console.log(`Generated: ${generated}  Failures: ${failures}${credits ? `  ElevenLabs credits: ${Math.round(credits)}` : ''}`);
   if (failures) process.exit(1);
+}
+
+type Line = {id: string; narr: any; text: string};
+type Job = {line: Line; hash: string; cfg: any; read: string};
+
+/** One generated audio. The same data is in a .json next to it. */
+type Take = {scene: string; take: number; file: string; duration: number; words: Word[]; hash: string; generatedText: string; config: any};
+
+function readTakes(root: string): Take[] {
+  const folder = path.join(root, 'public', 'narration');
+  if (!fs.existsSync(folder)) return [];
+  const files = (fs.readdirSync(folder, {recursive: true}) as string[]).filter((f) => f.endsWith('.json'));
+  const takes = files.map((f) => readJson<Take>(path.join(folder, f))).filter((t) => t.hash && t.config && fs.existsSync(path.join(root, 'public', t.file)));
+  return takes.sort((a, b) => a.take - b.take);
+}
+
+const narrationOf = ({file, duration, words, hash, generatedText}: Take) => ({file, duration, words, hash, generatedText});
+
+/** Writes a result. The file is read again: it may have been edited while the audio was being generated. */
+function saveNarration(root: string, lang: string | null, id: string, result: any): void {
+  const translation = lang ? readTranslation(root, lang) : null;
+  const project = readProject(root) as any;
+  const narr = translation ? translation.scenes[id] : project.scenes.find((c: any) => c.id === id)?.narration;
+  if (!narr || String(narr.text || '').trim() !== result.generatedText) {
+    console.log(`  ⚠ ${id}: the text changed during generation — run again for this scene`);
+    return;
+  }
+  Object.assign(narr, result);
+  if (translation) saveTranslation(root, translation);
+  else saveProject(root, project);
+}
+
+/** Brings the file to translate up to date with the edit: everything the first time, later the scenes added or rewritten. */
+function updateTranslation(root: string, project: any, language: string): void {
+  const file = translationFile(root, language);
+  const shown = path.relative(root, file);
+  const isNew = !fs.existsSync(file);
+  const translation: Translation = isNew ? {language, scenes: {}} : readTranslation(root, language);
+  const added: string[] = [];
+  const rewritten: string[] = [];
+  const timeline = computeTimeline(project);
+  for (const sc of timeline.scenes) {
+    const {id, narration} = sc.scene;
+    const source = narration?.text ?? sc.words.map((w) => w.t).join(' ');
+    if (!source) continue;
+    const old = translation.scenes[id];
+    if (!old) added.push(id);
+    else if (old.source !== source) rewritten.push(id);
+    const room = Math.floor(((sc.frames - (sc.narration?.from ?? 0)) / timeline.fps) * 15);
+    translation.scenes[id] = {...(old ?? {text: ''}), source, room};
+  }
+  saveTranslation(root, translation);
+  if (isNew) {
+    console.log(`Created ${shown}. Write each "text" in ${language} (adapt, do not translate word by word; "room" is about how many characters fit) and run this again.`);
+    process.exit(0);
+  }
+  if (added.length) console.log(`⚠ New in ${shown}: ${added.join(', ')}. Write their "text" and run this again.`);
+  if (rewritten.length) console.log(`⚠ The original changed: ${rewritten.join(', ')}. Review their "text" in ${shown}.`);
 }
 
 if (isMain(import.meta.url)) {

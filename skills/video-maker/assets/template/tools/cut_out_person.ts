@@ -1,6 +1,6 @@
 /**
  * Cuts the person out of the background WITHOUT a green screen → video with transparency.
- * Port of cut_out_person.py. Run: npx tsx tools/cut_out_person.ts --help
+ * Port of cut_out_person.py. Run: node --import tsx tools/cut_out_person.ts --help
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -37,8 +37,8 @@ The first time, the RVM model (15 MB) and the onnxruntime-node npm package are o
 --download, after the user authorizes it.
 
 Usage:
-  npx tsx tools/cut_out_person.ts clips/IMG_0042.mp4 --start 10 --end 25
-  npx tsx tools/cut_out_person.ts clips/IMG_0042.mp4 --width 1920 --prores
+  node --import tsx tools/cut_out_person.ts clips/IMG_0042.mp4 --start 10 --end 25
+  node --import tsx tools/cut_out_person.ts clips/IMG_0042.mp4 --width 1920 --prores
 
 Options:
   clip
@@ -53,7 +53,7 @@ Options:
   --window N            VideoMaMa: frames per window (fewer = less video memory), default 16
   --prores              ProRes 4444 .mov instead of WebM VP9 (much larger file, decodes faster)
   --threshold X         alpha below this becomes 0 (removes haze in the background), default 0.03
-  --browser PATH        Chrome/Edge/Chromium for the MediaPipe engine (default: VIDEO_MAKER_BROWSER, Remotion's, system)
+  --browser PATH        Chrome/Edge/Chromium for the MediaPipe engine (default: VIDEO_MAKER_BROWSER, the render's, system)
   -h, --help            show this help`;
 
 const MODEL_URL = 'https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx';

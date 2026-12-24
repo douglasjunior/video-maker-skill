@@ -1,7 +1,8 @@
 import React, {useMemo} from 'react';
-import {AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {spring} from '../spring';
 import type {Word} from '../types';
-import {useVisual} from '../context';
+import {CAPTION_SIZE, captionBottom, useVisual} from '../context';
 import {colors, font} from '../theme';
 
 type Block = {words: Word[]; s: number; e: number};
@@ -54,14 +55,14 @@ export const Captions: React.FC<{words: Word[]; mode?: 'word' | 'sentence'; size
   if (idx < 0) return null;
   const block = blocks[idx];
   const enter = spring({frame: frame - Math.round(block.s * fps), fps, config: {damping: 18, stiffness: 240}, durationInFrames: 8});
-  const fs = (size ?? (big ? 96 : 58)) * k;
+  const fs = (size ?? (big ? 96 : CAPTION_SIZE)) * k;
 
   return (
     <AbsoluteFill
       style={{
         justifyContent: 'flex-end',
         alignItems: 'center',
-        paddingBottom: (big || vertical ? 520 : 80) * k,
+        paddingBottom: captionBottom(vertical, big) * k,
         pointerEvents: 'none',
       }}
     >

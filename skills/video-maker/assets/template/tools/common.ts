@@ -2,7 +2,7 @@
  * Functions shared by the video-maker tools.
  *
  * Node built-ins only. External commands always use an argument list (never a shell).
- * Works the same on Windows, macOS and Linux. Run tools with `npx tsx tools/<name>.ts`.
+ * Works the same on Windows, macOS and Linux. Run tools with `node --import tsx tools/<name>.ts`.
  *
  * Note: the project package.json has no "type": "module", so tsx runs these files as CommonJS:
  * no top-level await (wrap the CLI in an async main()).
@@ -176,17 +176,67 @@ export function saveJson(file: string, data: unknown): void {
   writeAtomic(file, JSON.stringify(data, null, 2) + '\n');
 }
 
+// ------------------------------------------------------------------ edits
+
+/**
+ * One project can hold several edits: project.json (the main video) and shorts/<name>.json (vertical videos with a
+ * script of their own). Every tool accepts `--edit shorts/<name>.json`; it is taken out of argv here, before each
+ * tool parses its own options.
+ */
+const EDIT = takeOption('--edit') ?? 'project.json';
+
+function takeOption(flag: string): string | undefined {
+  const argv = process.argv;
+  const i = argv.findIndex((a, k) => k > 1 && (a === flag || a.startsWith(`${flag}=`)));
+  if (i < 0) return undefined;
+  if (argv[i] !== flag) return argv.splice(i, 1)[0].slice(flag.length + 1);
+  const value = argv[i + 1];
+  if (value === undefined) fail(`argument ${flag}: expected a file`, 2);
+  argv.splice(i, 2);
+  return value;
+}
+
+export function editFile(root: string): string {
+  if (path.resolve(EDIT) === path.join(root, 'project.json') || EDIT === 'project.json') return path.join(root, 'project.json');
+  const file = [path.resolve(EDIT), path.join(root, EDIT)].find(isFile);
+  if (!file || path.dirname(file) !== path.join(root, 'shorts') || !file.endsWith('.json')) fail(`--edit: '${EDIT}' is not a file in shorts/. To create one: node --import tsx tools/generate_shorts.ts --id NAME --native`);
+  return file;
+}
+
+/** Creates an empty shorts/<name>.json, vertical, with the style, voice and music of the project. */
+export function createShort(root: string, name: string): string {
+  const file = path.join(root, 'shorts', `${name}.json`);
+  const {scenes: _scenes, shorts: _shorts, format, ...shared} = readJson<Project>(path.join(root, 'project.json'));
+  const [short, long] = [Math.min(format.width, format.height), Math.max(format.width, format.height)];
+  saveJson(file, {...shared, format: {width: short, height: long, fps: format.fps}, scenes: []});
+  console.log(`created ${path.relative(process.cwd(), file)}: vertical, without scenes yet`);
+  return file;
+}
+
+/** For the tools that write scenes: `--edit shorts/<new name>.json` creates the short. */
+export function createMissingEdit(root: string): void {
+  const file = path.resolve(root, EDIT);
+  if (path.dirname(file) === path.join(root, 'shorts') && /^[\w-]+\.json$/.test(path.basename(file)) && !fs.existsSync(file)) createShort(root, path.basename(file, '.json'));
+}
+
+/** '' for the main video, 'battery' for shorts/battery.json. Used in file names and in composition ids. */
+export function editName(root: string): string {
+  const file = editFile(root);
+  return path.basename(file) === 'project.json' ? '' : path.basename(file, '.json');
+}
+
 export function readProject(root: string): Project {
+  const file = editFile(root);
   try {
-    return readJson<Project>(path.join(root, 'project.json'));
+    return readJson<Project>(file);
   } catch (e) {
-    if (e instanceof SyntaxError) fail(`invalid project.json: ${e.message}`);
+    if (e instanceof SyntaxError) fail(`invalid ${path.basename(file)}: ${e.message}`);
     throw e;
   }
 }
 
 export function saveProject(root: string, project: Project): void {
-  saveJson(path.join(root, 'project.json'), project);
+  saveJson(editFile(root), project);
 }
 
 export function findScene(project: Project, sceneId: string): Scene {
@@ -214,7 +264,8 @@ export function projectLanguage(root?: string): string {
       }
     }
     if (!base) return DEFAULT_LANGUAGE;
-    const project = readJson<any>(path.join(base, 'project.json'), {});
+    // a short that is about to be created speaks the language of the project
+    const project = readJson<any>(isFile(path.resolve(base, EDIT)) ? editFile(base) : path.join(base, 'project.json'), {});
     const lang = project?.narration?.language;
     if (typeof lang === 'string' && lang.trim()) return lang.trim().toLowerCase();
   } catch {
@@ -250,6 +301,23 @@ export function readEnv(root: string): Record<string, string> {
   return values;
 }
 
+/** Service name of the ElevenLabs key in the system keychain. */
+export const KEYCHAIN_SERVICE = 'elevenlabs-api';
+
+/** Reads the key saved by the commands in docs/narration.md, in the vault each system already has. */
+const KEY_READERS: Partial<Record<NodeJS.Platform, string[]>> = {
+  darwin: ['security', 'find-generic-password', '-s', KEYCHAIN_SERVICE, '-w'],
+  linux: ['secret-tool', 'lookup', 'service', KEYCHAIN_SERVICE],
+  win32: ['powershell', '-NoProfile', '-Command', `$f = "$env:LOCALAPPDATA/video-maker/${KEYCHAIN_SERVICE}.xml"; if (Test-Path $f) { (Import-Clixml $f).GetNetworkCredential().Password }`],
+};
+
+/** ElevenLabs key: environment or .env, else the system vault. Never printed. */
+export function elevenLabsKey(env: Record<string, string>): string {
+  if (env.ELEVENLABS_API_KEY) return env.ELEVENLABS_API_KEY;
+  const command = KEY_READERS[process.platform];
+  return command ? run(command, {check: false}).stdout.trim() : '';
+}
+
 // ------------------------------------------------------------------ names and paths
 
 /** 'Cópia de IMG 0001 (2).MOV' -> 'Copia_de_IMG_0001_2.MOV' (no accents, spaces or symbols). */
@@ -257,7 +325,23 @@ export function safeName(name: string, maxLen = 80): string {
   let base = name.normalize('NFKD').replace(/[^\x00-\x7f]/g, '');
   base = base.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._-]+|[._-]+$/g, '');
   base = base.replace(/_+/g, '_');
-  return (base || 'file').slice(0, maxLen);
+  // a name in another alphabet leaves nothing: tell them apart
+  return (base || `file-${hashOf(name).slice(0, 8)}`).slice(0, maxLen);
+}
+
+/** First free name of the series name, name-2, name-3… whatever the extension: a new file never replaces another. */
+export function freeFile(folder: string, name: string, extension: string): string {
+  fs.mkdirSync(folder, {recursive: true});
+  const taken = new Set(fs.readdirSync(folder).map((f) => path.parse(f).name.toLowerCase()));
+  for (let i = 1; ; i++) {
+    const candidate = i === 1 ? name : `${name}-${i}`;
+    if (!taken.has(candidate.toLowerCase())) return path.join(folder, candidate + extension);
+  }
+}
+
+/** Where the narration of the current edit (and language) is kept. */
+export function narrationFolder(root: string, language?: string | null): string {
+  return path.join(root, 'public', 'narration', editName(root), language ? `lang-${language}` : '');
 }
 
 function realResolve(p: string): string {
@@ -303,7 +387,7 @@ export function relativeToPublic(root: string, p: string): string {
 
 // ------------------------------------------------------------------ executables
 
-/** Like shutil.which: searches PATH (honoring PATHEXT on Windows: npx.cmd, claude.cmd). */
+/** Like shutil.which: searches PATH (honoring PATHEXT on Windows: npx.cmd). */
 export function findExecutable(name: string): string | null {
   const exts = WINDOWS ? ['', ...(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)] : [''];
   const tryFile = (f: string): string | null => {
@@ -330,12 +414,6 @@ export function findExecutable(name: string): string | null {
   return null;
 }
 
-export function npxExe(): string {
-  const exe = findExecutable(WINDOWS ? 'npx.cmd' : 'npx') || findExecutable('npx');
-  if (!exe) fail('npx not found. Install Node.js 20+ (run check_environment.mjs).');
-  return exe;
-}
-
 /** The right Python command on this system (only for the optional Python workers). null if there is none. */
 export function pythonCommand(): string[] | null {
   const names = WINDOWS ? ['py', 'python', 'python3'] : ['python3', 'python'];
@@ -353,7 +431,7 @@ export function pythonCommand(): string[] | null {
 
 function shellWrap(args: string[]): {cmd: string; rest: string[]; shell: boolean} {
   const [cmd, ...rest] = args;
-  // .cmd/.bat on Windows (npx.cmd, claude.cmd) must go through the shell (Node >= 18.20 refuses them otherwise).
+  // .cmd/.bat on Windows (npx.cmd) must go through the shell (Node >= 18.20 refuses them otherwise).
   if (WINDOWS && /\.(cmd|bat)$/i.test(cmd)) {
     return {cmd: `"${cmd}"`, rest: rest.map((a) => `"${a.replace(/"/g, '""')}"`), shell: true};
   }
@@ -430,17 +508,57 @@ export function fraction(txt?: string | null): number {
   return Number.isNaN(v) ? 0 : v;
 }
 
+// ------------------------------------------------------------------ render browser
+
+/** Chromium headless shell installed by `freemotion browser ensure` (Playwright's shared cache). null = not installed. */
+export function headlessShell(): string | null {
+  const home = os.homedir();
+  const cache =
+    process.env.PLAYWRIGHT_BROWSERS_PATH ||
+    (process.platform === 'darwin'
+      ? path.join(home, 'Library', 'Caches', 'ms-playwright')
+      : WINDOWS
+        ? path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'ms-playwright')
+        : path.join(process.env.XDG_CACHE_HOME || path.join(home, '.cache'), 'ms-playwright'));
+  if (!isDir(cache)) return null;
+  const revision = (d: string) => Number(d.split('-').pop());
+  const installs = fs.readdirSync(cache).filter((d) => /^chromium_headless_shell-\d+$/.test(d)).sort((a, b) => revision(b) - revision(a));
+  for (const install of installs) {
+    for (const platform of fs.readdirSync(path.join(cache, install))) {
+      for (const name of ['chrome-headless-shell', 'headless_shell']) {
+        const exe = path.join(cache, install, platform, WINDOWS ? `${name}.exe` : name);
+        if (isFile(exe)) return exe;
+      }
+    }
+  }
+  return null;
+}
+
+export const headlessShellPending = () =>
+  new PendingDownload('Chromium headless shell (renders the video, runs the image models)', '~100 MB', 'cdn.playwright.dev, via `npx freemotion browser ensure`', "Playwright's browser cache");
+
+/**
+ * How to run the project's Free Motion: straight with Node. Going through npx.cmd on Windows would put the whole
+ * command in cmd.exe, which cuts it at 8191 characters (a long video renders dozens of scenes in one command).
+ */
+export function freemotionCommand(root: string): string[] {
+  const folder = path.join(root, 'node_modules', 'freemotion');
+  const manifest = readJson<{bin: Record<string, string>} | null>(path.join(folder, 'package.json'), null);
+  if (!manifest) throw new Error('the project dependencies are not installed: run `npm ci` in the project folder (≈200 MB, with the user\'s authorization)');
+  return [process.execPath, path.join(folder, manifest.bin.freemotion)];
+}
+
+/** Installs the render browser. Call only after the user authorized the download. */
+export function installHeadlessShell(root: string): string {
+  const r = run([...freemotionCommand(root), 'browser', 'ensure'], {cwd: root, check: false});
+  const exe = headlessShell();
+  if (r.code !== 0 || !exe) throw new Error(`npx freemotion browser ensure failed:\n${(r.stderr || r.stdout).slice(-1200)}`);
+  return exe;
+}
+
 // ------------------------------------------------------------------ text
 
-/** Same as normalize() in src/timeline.ts. */
-export function normalize(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/\p{Mn}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
+export {normalize} from '../src/timeline';
 
 function pyNumber(n: number): string {
   if (!Number.isFinite(n)) return Number.isNaN(n) ? 'NaN' : n > 0 ? 'Infinity' : '-Infinity';

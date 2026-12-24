@@ -1,7 +1,7 @@
 import React from 'react';
-import {AbsoluteFill, Easing, Freeze, Img, OffthreadVideo, interpolate, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Easing, Freeze, Img, Video, interpolate, staticFile, useCurrentFrame, useVideoConfig} from 'freemotion';
 import type {ShotCalc} from '../timeline';
-import {badgeText} from '../timeline';
+import {DUCK_RAMP, badgeText, duckedVolume} from '../timeline';
 import {useVisual} from '../context';
 import {colors, font} from '../theme';
 
@@ -16,6 +16,8 @@ type MediaProps = {
   initialCut?: number;
   /** forces mute */
   muted?: boolean;
+  /** narration interval in frames, relative to the scene (the clip's sound ducks under it) */
+  narration?: {from: number; frames: number} | null;
   /** does not draw the blurred background of "contain" mode */
   noBackground?: boolean;
 };
@@ -33,28 +35,27 @@ export function zoomAtFrame(sc: ShotCalc, frame: number): number {
 }
 
 /** Video with slow zoom + focus point, fit, rotation and mirror. */
-export const FramedMedia: React.FC<MediaProps> = ({sc, src, transparent, offset = 0, initialCut, muted, noBackground}) => {
+export const FramedMedia: React.FC<MediaProps> = ({sc, src, transparent, offset = 0, initialCut, muted, noBackground, narration}) => {
   const frame = useCurrentFrame() + offset;
+  const {fps} = useVideoConfig();
   const t = sc.shot;
   const z = zoomAtFrame(sc, frame);
   const [fx, fy] = t.zoom?.focus ?? [0.5, 0.5];
   const rot = (((t.rotation ?? 0) % 360) + 360) % 360;
   const sideways = rot === 90 || rot === 270;
   const objectFit = t.fit === 'contain' ? 'contain' : 'cover';
-  const volume = muted || sc.frozen ? 0 : sc.volume;
+  const spoken: [number, number][] = narration ? [[narration.from - sc.from, narration.from - sc.from + narration.frames]] : [];
+  const volume = muted || sc.frozen ? 0 : duckedVolume(frame, spoken, fps, sc.volume, sc.volumeUnderSpeech, DUCK_RAMP);
   const file = staticFile(src ?? t.clip);
   const trim = initialCut ?? sc.initialCut;
 
   const video = (style: React.CSSProperties, background: boolean) => (
-    <OffthreadVideo
+    <Video
       src={file}
       trimBefore={trim > 0 ? trim : undefined}
       playbackRate={sc.rate}
       volume={background ? 0 : volume}
-      muted={background || volume === 0}
       transparent={transparent}
-      showInTimeline={false}
-      pauseWhenBuffering
       style={style}
     />
   );
@@ -93,7 +94,7 @@ export const FramedMedia: React.FC<MediaProps> = ({sc, src, transparent, offset 
 };
 
 /** Full shot: background replacement (with cutout), frozen frame and speed badge. */
-export const Shot: React.FC<{sc: ShotCalc}> = ({sc}) => {
+export const Shot: React.FC<{sc: ShotCalc; narration?: {from: number; frames: number} | null}> = ({sc, narration}) => {
   const {width, height} = useVisual();
   const t = sc.shot;
   const vars = {'--w': `${width}px`, '--h': `${height}px`} as React.CSSProperties;
@@ -106,7 +107,7 @@ export const Shot: React.FC<{sc: ShotCalc}> = ({sc}) => {
       <>
         {sc.volume > 0 && !sc.frozen ? (
           <AbsoluteFill style={{opacity: 0}}>
-            <FramedMedia sc={sc} noBackground />
+            <FramedMedia sc={sc} narration={narration} noBackground />
           </AbsoluteFill>
         ) : null}
         {isColor ? (
@@ -118,7 +119,7 @@ export const Shot: React.FC<{sc: ShotCalc}> = ({sc}) => {
       </>
     );
   } else {
-    content = <FramedMedia sc={sc} />;
+    content = <FramedMedia sc={sc} narration={narration} />;
   }
 
   return (

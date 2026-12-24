@@ -11,19 +11,19 @@ Three effects that follow the person's body, with no sensor or green screen:
 ## 1. Track the clip (once per clip)
 
 ```
-npx tsx tools/track_body.ts clips/IMG_0042.mp4                 # whole clip
-npx tsx tools/track_body.ts clips/IMG_0042.mp4 --start 5 --end 20
+node --import tsx tools/track_body.ts clips/IMG_0042.mp4                 # whole clip
+node --import tsx tools/track_body.ts clips/IMG_0042.mp4 --start 5 --end 20
 ```
 Creates `public/tracking/IMG_0042.json` (normalized points per frame). Uses MediaPipe Tasks (Apache 2.0,
 PoseLandmarker + HandLandmarker) on CPU (WebAssembly) inside a headless Chrome: ~10–30 frames/s at 1080p. It decides
 which side each hand is on by its distance to the body's wrist, interpolates short gaps and smooths with a One Euro filter.
 
 Nothing to install besides the project's `npm ci` (`playwright-core` + `@mediapipe/tasks-vision`) and a
-Chromium-based browser: `--browser PATH`, the `VIDEO_MAKER_BROWSER` variable, Remotion's Chrome Headless Shell
-(`npx tsx tools/render.ts --prepare-browser --download`) or the system Chrome/Edge/Chromium, in that order.
+Chromium-based browser: `--browser PATH`, the `VIDEO_MAKER_BROWSER` variable, the render browser
+(`node --import tsx tools/render.ts --prepare-browser --download`) or the system Chrome/Edge/Chromium, in that order.
 On the first run the models are missing (~40 MB, Google Storage): the tool stops with exit code 3 asking for
 authorization; after the user's "yes", run it again with `--download` (with no browser found, `--download` also
-fetches Remotion's, ~100 MB). Network that blocks Google Storage: tracking isn't available — use the effects that
+fetches the render browser, ~100 MB). Network that blocks Google Storage: tracking isn't available — use the effects that
 don't need it.
 Default `--model heavy` (the most accurate); `--model full` is ~2× faster.
 

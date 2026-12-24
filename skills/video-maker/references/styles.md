@@ -11,14 +11,17 @@ Combine sparingly: one new piece of information on screen at a time.
 | Bigger captions | "Make the captions bigger" | `style.captionSize: 70` (default 58) |
 | On-screen hook | "Hook on screen at the start" | 1st scene: `{"type":"hook","text":"The power went out. The *internet* didn't.","at":0,"duration":2.8,"sound":"whoosh"}` |
 | Opening title | "Put the title after the hook" | `{"type":"title","text":"DIY *UPS*","subtitle":"...","sound":"riser"}` in a short scene (3–4 s) with `transition: "fade"` |
-| Chapters | "Mark the steps" | in each assembly scene: `{"type":"title","style":"chapter","number":N,"text":"...","at":0,"duration":2.5}` |
+| Chapters | "Mark the steps" | in each assembly scene: `{"type":"title","style":"chapter","number":N,"text":"...","at":0,"duration":2.5}` (`"kicker":"Part 2"` for another badge) |
 | Floating panel (checklist) | "Show the materials in a panel" | `{"type":"list","title":"Materials","items":[{"text":"...","onWord":"..."}],"sound":"pop"}` |
 | Info banner | "Add a banner with the spec" | `{"type":"infoText","text":"Battery *12 V 7 Ah*","subtitle":"sealed lead-acid","onWord":"battery","duration":4}` |
 | Circled highlight | "Highlight the fuse here" | `{"type":"highlight","x":..,"y":..,"label":"5 A fuse","onWord":"fuse","duration":2.5,"sound":"ding"}` — find x/y with `analyze_clips.ts --detail` |
 | Detail zoom | "Zoom in on the connector" | on the shot: `"zoom": {"from":1,"to":1.3,"focus":[x,y]}` |
 | Speed badge | (automatic) | shows up on its own above 1.5× |
 | Timelapse | "Make a timelapse of the wiring" | `speed_up.ts ... --duration 12 --smooth` and paste the shot |
+| Clip over the speech | "Show the bench while I talk about it" | `{"type":"clip","clip":"clips/IMG_0007.mp4","start":3,"end":7,"onWord":"bench"}` |
 | Diagram | "Show the schematic" | image in `public/images/` + `{"type":"image","file":"images/schematic.png","position":"right"}` |
+| Numbers compared | "Compare the two times" | `{"type":"animation","name":"BarCompare","cues":{"bar1":"before","bar2":"after"},"props":{…}}` (animations.md) |
+| Steps that connect | "Show the flow of the request" | `{"type":"animation","name":"Flow","cues":{"step1":"…"},"props":{"steps":[…]}}` |
 | 3D explainer | "Animate how the power flows" | `{"type":"scene3d","scene":"EnergyFlow","screen":"full"}` (or `window` beside the video) |
 | Exploded view | "Show the parts separated" | `{"type":"scene3d","scene":"ExplodedView"}` or a new scene (scenes3d.md) |
 | Neon skeleton | "Put the skeleton on my body" | `track_body.ts` on the clip + `{"type":"skeleton","style":"neon","dim":0.35}` |

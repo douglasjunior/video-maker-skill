@@ -1,4 +1,4 @@
-# 3D scenes (Remotion + React Three Fiber)
+# 3D scenes (Free Motion + React Three Fiber)
 
 Index: [Rules](#rules) · [Ready-made scenes](#ready-made-scenes) · [New scene template](#new-scene-template) · [Recipes](#recipes) · [.glb models](#glb-models) · [Problems](#problems)
 
@@ -10,7 +10,7 @@ with `{"type":"scene3d","scene":"Name","props":{...},"screen":"full"|"window"}`.
 
 - **All animation comes from the frame**: `useCurrentFrame()`, `spring({frame, fps})`, `interpolate()`.
   Forbidden: R3F's `useFrame()`, `Date.now()`, `performance.now()` for animation, `setTimeout`, `Math.random()`.
-  Randomness: `random('seed-1')` from `remotion` (always the same in preview and render).
+  Randomness: `random('seed-1')` from `freemotion` (always the same in preview and render).
 - The `<ThreeCanvas>` (in `components/Scene3D.tsx`) already receives width/height and camera
   (`props.tilt` in degrees and `props.distance`). The scene only returns objects (meshes, extra lights).
 - Use `<BaseScene>` (`scenes3d/util.tsx`): graphite background, lights and a workbench floor. `background` changes the color.
@@ -19,7 +19,7 @@ with `{"type":"scene3d","scene":"Name","props":{...},"screen":"full"|"window"}`.
   `advance(performance.now())` from `useThree` and only then `continueRender()` (see `GLBModel.tsx`) — otherwise the
   rendered frame comes out without the object.
 - Units: 1 unit ≈ 10 cm of workbench. Keep the assembly between −3 and 3 on x to fit the default camera.
-- Run `npx tsc --noEmit` and check a frame: `npx remotion still Video output/test3d.jpg --frame=N`.
+- Run `npx tsc --noEmit` and check a frame: `node --import tsx tools/render.ts --still 0:12`.
 
 ## Ready-made scenes
 
@@ -35,7 +35,8 @@ with `{"type":"scene3d","scene":"Name","props":{...},"screen":"full"|"window"}`.
 ```tsx
 // src/scenes3d/ExplodedView.tsx
 import React from 'react';
-import {interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {interpolate, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {spring} from '../spring';
 import {BaseScene} from './util';
 
 export type Props = {spread?: number; start?: number};
@@ -89,7 +90,7 @@ Register it: in `registry.tsx` import it and add `ExplodedView,` to the `SCENES_
 
 ## Problems
 
-- **Black 3D render or WebGL error**: `npx tsx tools/render.ts --gl swangle` (CPU, always works;
-  ~2–3× slower). `remotion.config.ts` uses `angle` (GPU) by default.
+- **Black 3D render or WebGL error**: `node --import tsx tools/render.ts --gl swangle` (CPU, always works;
+  ~2–3× slower). The default is `angle` (GPU).
 - **Model doesn't show up**: check the file name; a red cube = loading error (see the Studio console).
 - **Preview flickers differently from the render**: something is animating outside `useCurrentFrame()`.

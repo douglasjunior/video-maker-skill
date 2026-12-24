@@ -1,5 +1,6 @@
 import React, {useMemo} from 'react';
-import {interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {interpolate, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {spring} from '../spring';
 import * as THREE from 'three';
 import {colors} from '../theme';
 import {BaseScene} from './util';

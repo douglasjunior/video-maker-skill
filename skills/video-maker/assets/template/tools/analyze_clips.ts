@@ -1,5 +1,5 @@
 /**
- * Lets Claude "watch" the clips: thumbnails, contact sheets, motion curve (see HELP below).
+ * Lets the agent "watch" the clips: thumbnails, contact sheets, motion curve (see HELP below).
  */
 import {spawn} from 'node:child_process';
 import * as fs from 'node:fs';
@@ -25,7 +25,7 @@ import {
 
 const HELP = `usage: analyze_clips.ts [-h] [--clips [CLIPS ...]] [--thumbnails THUMBNAILS] [--detail CLIP START END] [--step STEP]
 
-Lets Claude "watch" the clips: thumbnails, contact sheets, motion curve.
+Lets the agent "watch" the clips: thumbnails, contact sheets, motion curve.
 
 Writes to analysis/:
   thumbnails/<clip>/m_001.jpg …    ~40 per clip (with the time written on the image)
@@ -34,9 +34,9 @@ Writes to analysis/:
   summary.md                       readable summary of everything
 
 Usage:
-  npx tsx tools/analyze_clips.ts                      # every clip in analysis/clips.json
-  npx tsx tools/analyze_clips.ts --clips IMG_0001     # only some
-  npx tsx tools/analyze_clips.ts --detail IMG_0001 62 70 --step 0.5
+  node --import tsx tools/analyze_clips.ts                      # every clip in analysis/clips.json
+  node --import tsx tools/analyze_clips.ts --clips IMG_0001     # only some
+  node --import tsx tools/analyze_clips.ts --detail IMG_0001 62 70 --step 0.5
       (frames from 62 s to 70 s every 0.5 s, to find the exact point for a cut)
 
 options:
@@ -302,7 +302,7 @@ async function main(): Promise<void> {
 
   const index = readJson<any>(path.join(root, 'analysis', 'clips.json'), {clips: []});
   let clips: any[] = index.clips || [];
-  if (!clips.length) fail('analysis/clips.json is empty. Run first: npx tsx tools/prepare_clips.ts');
+  if (!clips.length) fail('analysis/clips.json is empty. Run first: node --import tsx tools/prepare_clips.ts');
   if (a1.values && a1.values.length) clips = clips.filter((c) => a1.values!.includes(path.parse(c.file).name));
   const analysisFile = path.join(root, 'analysis', 'analysis.json');
   const analyses = new Map<string, any>();

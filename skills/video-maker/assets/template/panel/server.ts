@@ -1,16 +1,17 @@
 /**
- * video-maker panel: Remotion Studio + chat with Claude Code + scenes + clips, in the browser.
+ * video-maker panel: Free Motion Studio + chat with the agent + scenes + clips, in the browser.
+ *
+ * The panel runs no agent: the one that is running the skill answers the chat, through tools/chat.ts (docs/panel.md).
  *
  * Usage (inside the project folder):
- *   npx tsx panel/server.ts                 # opens the browser on its own
- *   npx tsx panel/server.ts --port 3210 --no-browser --no-studio
+ *   node --import tsx panel/server.ts                 # opens the browser on its own
+ *   node --import tsx panel/server.ts --port 3210 --no-browser --no-studio
  *
  * Security:
  *   • listens only on 127.0.0.1; every API call requires a random token generated on each run;
  *   • checks the Host and Origin headers (against other sites and DNS rebinding); limits the body size;
  *   • serves thumbnails only through a regex + validated path; strict CSP; the HTML builds everything with textContent.
- *   ⚠ Remotion Studio (port 3000) listens on ALL network interfaces and has no option to change that.
- *     On a public network (coffee shop, coworking), do not allow Node through the Windows / macOS firewall.
+ *   • the Free Motion Studio (port 3000) also listens on this computer only.
  */
 import {spawn, spawnSync, type ChildProcess, type SpawnOptions} from 'node:child_process';
 import {randomBytes, timingSafeEqual} from 'node:crypto';
@@ -18,34 +19,21 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 
-import {WINDOWS, findExecutable, isInside, readJson, setupConsole} from '../tools/common';
+import {WINDOWS, freemotionCommand, isInside, readJson, setupConsole} from '../tools/common';
 import {checkFiles, computeTimeline} from '../tools/timeline';
+import {type AgentLine, Chat, type UserLine, announcePanel, forgetPanel, openPanel} from './chat';
+import {snapshots, undo} from './history';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
+const CHAT = new Chat(ROOT);
 
 const BODY_LIMIT = 64 * 1024;
-const MAX_HISTORY = 30;
 const RE_THUMBNAIL = /^analysis\/thumbnails\/[A-Za-z0-9._-]{1,100}\/m_\d{3}\.jpg$/;
 const RE_ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
-const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** How the panel's Claude runs the project tools (also sent in the prompt). */
-const TOOL_COMMAND = 'npx tsx tools/<name>.ts';
-// Only the project tools (npx tsx tools/…), ffmpeg/ffprobe and the type check. No other npx/node/npm command.
-export const ALLOWED_TOOLS = [
-  'Read', 'Edit', 'Write', 'Glob', 'Grep',
-  'Bash(npx tsx tools/*)', 'Bash(node tools/check_environment.mjs:*)', 'Bash(ffmpeg:*)', 'Bash(ffprobe:*)', 'Bash(npx tsc:*)',
-];
-// Installing things on the machine requires the user's "yes": the panel's Claude cannot run installers.
-export const DISALLOWED_TOOLS = [
-  'Bash(npm install:*)', 'Bash(npm i:*)', 'Bash(npm ci:*)', 'Bash(npm add:*)', 'Bash(npm update:*)',
-  'Bash(npx --yes:*)', 'Bash(npx -y:*)', 'Bash(npx --package:*)', 'Bash(npx -p:*)',
-  'Bash(npx remotion browser:*)', 'Bash(npx tsx -e:*)', 'Bash(npx tsx --eval:*)',
-];
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
@@ -60,20 +48,15 @@ const round = (x: number, nd: number) => Math.round(x * 10 ** nd) / 10 ** nd;
 class State {
   token = randomBytes(32).toString('base64url');
   events: PanelEvent[] = [];
-  session: string | null = null;
-  /** true between the request being accepted and Claude finishing (the process may not exist yet) */
-  claudeBusy = false;
-  claudeProc: ChildProcess | null = null;
   studioProc: ChildProcess | null = null;
   studioPort: number | null = null;
   studioReady = false;
   render: RenderState = {active: false, done: 0, total: 0, phase: '', file: null, error: null};
   renderProc: ChildProcess | null = null;
-  stopped = false;
   constructor(public port: number) {}
 
-  event(type: string, text: string, extra: Record<string, unknown> = {}): void {
-    this.events.push({n: this.events.length, type, text, time: hhmmss(), ...extra});
+  event(type: string, text: string, extra: Record<string, unknown> = {}, when = new Date()): void {
+    this.events.push({n: this.events.length, type, text, time: hhmmss(when), ...extra});
   }
 }
 
@@ -94,8 +77,8 @@ function killTree(p: ChildProcess | null): void {
 }
 
 /**
- * spawn in its own process group. On Windows, .cmd/.bat (npx.cmd, claude.cmd) can only run through cmd.exe:
- * the arguments are ours (no user text — that goes through stdin) and are quoted.
+ * spawn in its own process group. On Windows, .cmd/.bat (npx.cmd) can only run through cmd.exe:
+ * the arguments are ours (no user text) and are quoted.
  */
 function spawnGroup(exe: string, args: string[], opts: SpawnOptions): ChildProcess {
   if (WINDOWS && /\.(cmd|bat)$/i.test(exe)) {
@@ -107,7 +90,7 @@ function spawnGroup(exe: string, args: string[], opts: SpawnOptions): ChildProce
 
 function portInUse(port: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const s = net.connect({host: '127.0.0.1', port});
+    const s = net.connect({host: 'localhost', port});
     s.setTimeout(1000);
     s.once('connect', () => { s.destroy(); resolve(true); });
     s.once('timeout', () => { s.destroy(); resolve(false); });
@@ -120,33 +103,27 @@ async function freePort(first: number): Promise<number> {
   throw new Error('no free port');
 }
 
-/** npx path, or an Error (common.npxExe() would exit the whole panel). */
-function npxPath(): string {
-  const exe = findExecutable(WINDOWS ? 'npx.cmd' : 'npx') || findExecutable('npx');
-  if (!exe) throw new Error('npx not found. Install Node.js 20+.');
-  return exe;
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function startStudio(): Promise<void> {
   const port = await freePort(3000);
   S.studioPort = port;
+  const [node, cli] = freemotionCommand(ROOT);
   const log = fs.openSync(path.join(ROOT, 'output', 'studio.log'), 'w');
-  const proc = spawnGroup(npxPath(), ['remotion', 'studio', '--port', String(port), '--no-open'],
+  const proc = spawnGroup(node, [cli, 'studio', '--port', String(port), '--no-open'],
     {cwd: ROOT, stdio: ['ignore', log, log]});
   S.studioProc = proc;
   proc.on('error', () => { /* reported by the wait loop below */ });
   void (async () => {
     for (let i = 0; i < 240; i++) {
       try {
-        const r = await fetch(`http://127.0.0.1:${port}/`, {signal: AbortSignal.timeout(2000)});
+        const r = await fetch(`http://localhost:${port}/`, {signal: AbortSignal.timeout(2000)});
         await r.body?.cancel();
         S.studioReady = true;
         return;
       } catch {
         if (!alive(S.studioProc)) {
-          S.event('error', 'Remotion Studio closed. See output/studio.log');
+          S.event('error', 'Free Motion Studio closed. See output/studio.log');
           return;
         }
         await sleep(500);
@@ -156,214 +133,62 @@ async function startStudio(): Promise<void> {
 }
 
 function shutdown(): void {
-  killTree(S?.claudeProc ?? null);
+  forgetPanel(ROOT);
   killTree(S?.renderProc ?? null);
   killTree(S?.studioProc ?? null);
 }
 
-// ------------------------------------------------------------------ history (Undo)
-
-const historyDir = () => path.join(ROOT, '.history');
-
-function snapshots(): string[] {
-  const folder = historyDir();
-  if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) return [];
-  return fs.readdirSync(folder, {withFileTypes: true}).filter((d) => d.isDirectory()).map((d) => path.join(folder, d.name)).sort();
-}
-
-function snapshot(label: string): void {
-  const folder = historyDir();
-  fs.mkdirSync(folder, {recursive: true});
-  const d = new Date();
-  const p2 = (x: number) => String(x).padStart(2, '0');
-  const name = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`
-    + `-${randomBytes(2).toString('hex')}`;
-  const dest = path.join(folder, name);
-  fs.mkdirSync(dest);
-  fs.copyFileSync(path.join(ROOT, 'project.json'), path.join(dest, 'project.json'));
-  fs.cpSync(path.join(ROOT, 'src'), path.join(dest, 'src'), {recursive: true, preserveTimestamps: true});
-  fs.writeFileSync(path.join(dest, 'request.txt'), label.slice(0, 2000), 'utf-8');
-  const snaps = snapshots();
-  for (const old of snaps.slice(0, Math.max(0, snaps.length - MAX_HISTORY))) fs.rmSync(old, {recursive: true, force: true});
-}
-
-function listFiles(base: string): Set<string> {
-  const out = new Set<string>();
-  if (!fs.existsSync(base)) return out;
-  for (const e of fs.readdirSync(base, {recursive: true, withFileTypes: true})) {
-    if (e.isFile()) out.add(path.relative(base, path.join(e.parentPath, e.name)));
-  }
-  return out;
-}
-
-function undo(): string {
-  const snaps = snapshots();
-  if (!snaps.length) throw new ValueError('nothing to undo');
-  const last = snaps[snaps.length - 1];
-  const tmp = path.join(ROOT, 'project.json.undo');
-  fs.copyFileSync(path.join(last, 'project.json'), tmp);
-  fs.renameSync(tmp, path.join(ROOT, 'project.json'));
-  // src/: swap file by file (Studio stays up)
-  const src = path.join(ROOT, 'src');
-  const current = listFiles(src);
-  const previous = listFiles(path.join(last, 'src'));
-  for (const rel of previous) {
-    const from = path.join(last, 'src', rel);
-    const target = path.join(src, rel);
-    fs.mkdirSync(path.dirname(target), {recursive: true});
-    if (!fs.existsSync(target) || !fs.readFileSync(target).equals(fs.readFileSync(from))) fs.copyFileSync(from, target);
-  }
-  for (const rel of current) if (!previous.has(rel)) fs.unlinkSync(path.join(src, rel));
-  const reqFile = path.join(last, 'request.txt');
-  const request = fs.existsSync(reqFile) ? fs.readFileSync(reqFile, 'utf-8') : '';
-  fs.rmSync(last, {recursive: true, force: true});
-  return request;
-}
-
-/** Errors that become HTTP 400 (Python's ValueError). */
+/** Errors that become HTTP 400. */
 class ValueError extends Error {}
 
-// ------------------------------------------------------------------ headless Claude
+// ------------------------------------------------------------------ chat
 
-function describeStep(name: string, input: Record<string, unknown>): string {
-  const fname = path.basename(String(input.file_path || input.path || '').replace(/\\/g, '/'));
-  if (name === 'Edit' || name === 'MultiEdit') return `Editing ${fname}`;
-  if (name === 'Write') return `Writing ${fname}`;
-  if (name === 'Read') return `Reading ${fname}`;
-  if (name === 'Glob' || name === 'Grep') return 'Searching the files';
-  if (name === 'Bash') {
-    const cmd = String(input.command ?? '');
-    const m = cmd.match(/tools[/\\]([a-z_]+\.(?:ts|mjs|py))/);
-    if (m) return `Running ${m[1]}`;
-    if (cmd.includes('tsc')) return 'Checking the code (tsc)';
-    const first = cmd.trim().split(/\s+/)[0];
-    return first ? `Running ${first}` : 'Running command';
-  }
-  if (name === 'TodoWrite') return 'Planning';
-  return name;
-}
-
-export function buildPrompt(text: string, moment: string | null): string {
-  const lines = [
-    "[Request from the video-maker panel. Follow this project's CLAUDE.md. Reply in the user's language.]",
-    `Project tools run with \`${TOOL_COMMAND}\` (e.g. \`npx tsx tools/timeline.ts\`).`,
-  ];
-  if (moment) {
-    try {
-      const tl = computeTimeline(readJson(path.join(ROOT, 'project.json')));
-      const p = moment.split(':');
-      const sec = p.length === 2 ? Number(p[0]) * 60 + Number(p[1]) : Number(p[0]);
-      const q = Math.trunc(sec * tl.fps);
-      const sc = tl.scenes.find((c) => c.start <= q && q < c.start + c.frames);
-      if (sc) {
-        lines.push(`Moment of the video the user is watching: ${moment} — scene ${sc.index + 1} `
-          + `"${sc.scene.name}" (id ${sc.scene.id}), ${(sec - sc.start / tl.fps).toFixed(1)}s after its start.`);
-      } else {
-        lines.push(`Moment of the video the user is watching: ${moment}.`);
-      }
-    } catch {
-      lines.push(`Moment of the video the user is watching: ${moment}.`);
-    }
-  }
-  lines.push('', 'Request:', text.trim());
-  return lines.join('\n');
-}
-
-/** Command line used for a request (the request itself goes through stdin). */
-export function claudeArgs(session: string | null): string[] {
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
-    '--allowedTools', ALLOWED_TOOLS.join(','), '--disallowedTools', DISALLOWED_TOOLS.join(',')];
-  if (session && RE_UUID.test(session)) args.push('--resume', session);
-  return args;
-}
-
-async function runClaude(text: string, moment: string | null): Promise<void> {
+/** The scene of a moment (mm:ss) of the video, for the agent. */
+function sceneAt(moment: string): string | undefined {
   try {
-    await runClaudeInner(text, moment);
-  } catch (e) {
-    S.event('error', `request failed: ${(e as Error).name}: ${(e as Error).message}`);
-  } finally {
-    S.claudeProc = null;
-    S.claudeBusy = false;
+    const tl = computeTimeline(readJson(path.join(ROOT, 'project.json')));
+    const p = moment.split(':');
+    const sec = p.length === 2 ? Number(p[0]) * 60 + Number(p[1]) : Number(p[0]);
+    const q = Math.trunc(sec * tl.fps);
+    const sc = tl.scenes.find((c) => c.start <= q && q < c.start + c.frames);
+    return sc && `scene ${sc.index + 1} "${sc.scene.name}", id ${sc.scene.id}, ${(sec - sc.start / tl.fps).toFixed(1)} s after its start`;
+  } catch {
+    return undefined; // project.json may be half-written by the agent
   }
 }
 
-async function runClaudeInner(text: string, moment: string | null): Promise<void> {
-  const exe = findExecutable('claude');
-  if (!exe) {
-    S.event('error', 'Claude Code not found in PATH. Install it: npm install -g @anthropic-ai/claude-code');
-    return;
-  }
-  try {
-    snapshot(text);
-  } catch (e) {
-    S.event('error', `could not save the history for Undo: ${(e as Error).message}`);
-    return;
-  }
-  const args = claudeArgs(S.session);
-  if (process.env.VIDEO_MAKER_PANEL_DEBUG) console.log('claude command:', JSON.stringify([exe, ...args]));
-  S.event('step', 'Thinking…');
-  const t0 = Date.now();
-  // The request goes through STDIN, never as an argument: on Windows claude.cmd goes through cmd.exe and
-  // characters like & | > ^ " would turn into commands.
-  const p = spawnGroup(exe, args, {cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe']});
-  const started = await new Promise<Error | null>((resolve) => {
-    p.once('spawn', () => resolve(null));
-    p.once('error', (e) => resolve(e));
-  });
-  if (started) {
-    S.event('error', `could not start Claude Code: ${started.message}`);
-    return;
-  }
-  S.claudeProc = p;
-  let stderr = '';
-  p.stderr!.setEncoding('utf-8');
-  p.stderr!.on('data', (d: string) => { stderr = (stderr + d).slice(-20000); });
-  p.stdin!.on('error', () => { /* closed early */ });
-  p.stdin!.end(buildPrompt(text, moment), 'utf-8');
-  const exited = new Promise<number | null>((resolve) => p.once('close', (code) => resolve(code)));
-  let gotResult = false;
-  for await (const raw of createInterface({input: p.stdout!, crlfDelay: Infinity})) {
-    const line = raw.trim();
-    if (!line.startsWith('{')) continue;
-    let ev: any;
-    try { ev = JSON.parse(line); } catch { continue; }
-    if (!ev || typeof ev !== 'object') continue;
-    const kind = ev.type;
-    if (kind === 'system' && ev.subtype === 'init') {
-      const sid = String(ev.session_id || '');
-      if (RE_UUID.test(sid)) S.session = sid;
-    } else if (kind === 'assistant') {
-      for (const item of ev.message?.content || []) {
-        if (item?.type === 'tool_use') S.event('step', describeStep(String(item.name), item.input || {}));
-        else if (item?.type === 'text' && String(item.text || '').trim()) S.event('partial', String(item.text).trim().slice(0, 4000));
-      }
-    } else if (kind === 'result') {
-      gotResult = true;
-      if (ev.is_error) {
-        S.event('error', String(ev.result || ev.subtype || 'Claude Code error').slice(0, 4000));
-      } else {
-        S.event('reply', String(ev.result || '').trim().slice(0, 8000),
-          {cost: ev.total_cost_usd ?? null, seconds: Math.round((Date.now() - t0) / 1000)});
-      }
-    }
-  }
-  const code = await exited;
-  if (!gotResult) {
-    if (S.stopped) S.event('system', 'Request interrupted. Use Undo if something was left half-done.');
-    else S.event('error', `Claude Code finished without a reply (exit code ${code}). ${stderr.slice(-1500).trim()}`);
-  }
+const EVENT_OF = {say: 'step', reply: 'reply'} as const;
+
+function showUserLine(line: UserLine): void {
+  if (line.kind === 'message') S.event('user', line.text, {moment: line.moment}, new Date(line.time));
+}
+
+function showAgentLine(line: AgentLine): void {
+  if (line.kind !== 'took') S.event(EVENT_OF[line.kind], line.text, {}, new Date(line.time));
+}
+
+/** Shows the conversation so far, and then what the agent writes. */
+function followChat(): void {
+  const user = CHAT.userLines();
+  let agent = CHAT.agentLines();
+  const lines = [...user.map((line) => ({line, show: () => showUserLine(line)})), ...agent.map((line) => ({line, show: () => showAgentLine(line)}))];
+  lines.sort((a, b) => a.line.time.localeCompare(b.line.time)).forEach(({show}) => show());
+  setInterval(() => {
+    const now = CHAT.agentLines();
+    now.slice(agent.length).forEach(showAgentLine);
+    agent = now;
+  }, 400).unref();
 }
 
 // ------------------------------------------------------------------ render
 
 async function runRender(fast: boolean): Promise<void> {
-  const args = ['tsx', path.join(ROOT, 'tools', 'render.ts')];
+  const args = ['--import', 'tsx', path.join(ROOT, 'tools', 'render.ts')];
   if (fast) args.push('--fast');
   Object.assign(S.render, {active: true, done: 0, total: 0, phase: 'Preparing…', file: null, error: null});
   let p: ChildProcess;
   try {
-    p = spawnGroup(npxPath(), args, {cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe']});
+    p = spawnGroup(process.execPath, args, {cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe']});
   } catch (e) {
     Object.assign(S.render, {active: false, error: (e as Error).message});
     return;
@@ -393,7 +218,7 @@ async function runRender(fast: boolean): Promise<void> {
     m = line.match(/^DONE: (.+?) \(/);
     if (m) S.render.file = path.basename(m[1].replace(/\\/g, '/'));
   };
-  // stdout + stderr merged (Python used stderr=STDOUT); Remotion uses \r for progress
+  // stdout + stderr merged (Python used stderr=STDOUT)
   for (const stream of [p.stdout!, p.stderr!]) {
     stream.setEncoding('utf-8');
     let buf = '';
@@ -410,7 +235,7 @@ async function runRender(fast: boolean): Promise<void> {
   if (code === 3) {
     const text = tail.filter((l) => !l.startsWith('>')).join('\n');
     Object.assign(S.render, {active: false, error: 'authorization required'});
-    S.event('error', `${text}\nIf you agree, ask in the chat: "you can download the Remotion browser" and export again.`);
+    S.event('error', `${text}\nIf you agree, tell the agent it can download the render browser, and export again.`);
     return;
   }
   if (code !== 0) {
@@ -548,15 +373,15 @@ function handleGet(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (route === '/api/state') {
       return sendJson(res, {
         studio: S.studioPort ? `http://localhost:${S.studioPort}` : null,
-        studioReady: S.studioReady, busy: S.claudeBusy, session: !!S.session,
-        undo: snapshots().length, render: S.render, tools: TOOL_COMMAND,
+        studioReady: S.studioReady, undo: snapshots(ROOT).length, render: S.render,
       });
     }
     if (route === '/api/events') {
       const raw = (q.get('since') ?? '0').trim() || '0';
       if (!/^[+-]?\d+$/.test(raw)) throw new Error(`invalid literal for since: '${raw}'`);
       const since = Number(raw);
-      return sendJson(res, {events: since < 0 ? S.events.slice(since) : S.events.slice(since), busy: S.claudeBusy});
+      const {pending, status, stop, agent, since: started, heard} = CHAT.state();
+      return sendJson(res, {events: S.events.slice(since), chat: {pending: pending.length, status, stop, agent, started, heard}});
     }
     if (route === '/api/scenes') return sendJson(res, scenesData());
     if (route === '/api/clips') return sendJson(res, clipsData());
@@ -592,29 +417,21 @@ async function handlePost(req: http.IncomingMessage, res: http.ServerResponse, u
       if (moment && !/^\d{1,3}(:\d{1,2}(\.\d+)?)?$/.test(moment)) moment = null;
       if (!text) return sendError(res, 400, 'empty request');
       if (text.length > 8000) return sendError(res, 413, 'request too long');
-      if (S.claudeBusy) return sendError(res, 409, 'a request is already in progress — wait or click Stop');
-      S.claudeBusy = true; // reserve before the async work starts
-      S.stopped = false;
-      S.event('user', text, {moment});
-      void runClaude(text, moment);
+      const line = CHAT.ask(text, moment ?? undefined, moment ? sceneAt(moment) : undefined);
+      showUserLine(line);
       return sendJson(res, {ok: true});
     }
     if (route === '/api/stop') {
-      if (alive(S.claudeProc)) {
-        S.stopped = true;
-        killTree(S.claudeProc);
-      }
-      return sendJson(res, {ok: true});
-    }
-    if (route === '/api/new-conversation') {
-      if (S.claudeBusy) return sendError(res, 409, 'wait for the current request to finish');
-      S.session = null;
-      S.event('system', 'New conversation: Claude does not remember the previous requests.');
+      const {pending, working, agent} = CHAT.stop();
+      if (working.length) S.event('system', `${agent} was asked to stop, and stops at its next step. To stop it at once, interrupt it in its own window.`);
+      else if (pending.length) S.event('system', 'The request was taken back: nobody had read it.');
       return sendJson(res, {ok: true});
     }
     if (route === '/api/undo') {
-      if (S.claudeBusy) return sendError(res, 409, 'wait for the current request to finish (or click Stop)');
-      const request = undo();
+      const {status, stop} = CHAT.state();
+      if (status === 'working' && !stop) return sendError(res, 409, 'wait for the current request to finish (or click Stop)');
+      const request = undo(ROOT);
+      if (request === null) return sendError(res, 400, 'nothing to undo');
       S.event('system', `Undone: "${request.slice(0, 120)}"`);
       return sendJson(res, {ok: true, request});
     }
@@ -647,6 +464,25 @@ async function handlePost(req: http.IncomingMessage, res: http.ServerResponse, u
   return sendError(res, 404, 'unknown route');
 }
 
+/** The sandbox some agents run commands in does not let them open or reach a port. */
+const blocked = (e: unknown) => ['EPERM', 'EACCES'].includes((((e as Error).cause ?? e) as NodeJS.ErrnoException).code ?? '');
+
+/** An agent that only opens the page believes that it is connected. */
+const NEXT_STEP = 'Agent: nobody answers the chat of the panel until you run: node --import tsx tools/chat.ts wait --name "YOUR NAME"  (docs/panel.md)';
+
+/** The address of the panel of this project, when it is still running. */
+async function openedBefore(): Promise<string | null> {
+  const panel = openPanel(ROOT);
+  if (!panel) return null;
+  const url = new URL(panel.url);
+  try {
+    const r = await fetch(new URL('/api/state', url), {headers: {'X-Video-Maker-Token': url.hash.slice('#t='.length)}, signal: AbortSignal.timeout(2000)});
+    return r.ok ? panel.url : null;
+  } catch (e) {
+    return blocked(e) ? panel.url : null; // its process is alive, and this shell cannot check more than that
+  }
+}
+
 function openBrowser(url: string): void {
   const [cmd, ...args] = WINDOWS ? ['rundll32', 'url.dll,FileProtocolHandler', url]
     : [process.platform === 'darwin' ? 'open' : 'xdg-open', url];
@@ -655,20 +491,20 @@ function openBrowser(url: string): void {
   p.unref();
 }
 
-const HELP = `usage: npx tsx panel/server.ts [-h] [--port PORT] [--no-browser] [--no-studio]
+const HELP = `usage: node --import tsx panel/server.ts [-h] [--port PORT] [--no-browser] [--no-studio]
 
-video-maker panel: Remotion Studio + chat with Claude Code + scenes + clips, in the browser.
+video-maker panel: Free Motion Studio + chat with the agent + scenes + clips, in the browser.
+The agent answers the chat with tools/chat.ts (docs/panel.md).
 
 Usage (inside the project folder):
-  npx tsx panel/server.ts                 # opens the browser on its own
-  npx tsx panel/server.ts --port 3210 --no-browser --no-studio
+  node --import tsx panel/server.ts                 # opens the browser on its own
+  node --import tsx panel/server.ts --port 3210 --no-browser --no-studio
 
 Security:
   • listens only on 127.0.0.1; every API call requires a random token generated on each run;
   • checks the Host and Origin headers (against other sites and DNS rebinding); limits the body size;
   • serves thumbnails only through a regex + validated path; strict CSP; the HTML builds everything with textContent.
-  ⚠ Remotion Studio (port 3000) listens on ALL network interfaces and has no option to change that.
-    On a public network (coffee shop, coworking), do not allow Node through the Windows / macOS firewall.
+  • the Free Motion Studio (port 3000) also listens on this computer only.
 
 options:
   -h, --help     show this help message and exit
@@ -704,6 +540,13 @@ async function main(): Promise<void> {
     process.stderr.write(`${HELP.split('\n')[0]}\nserver.ts: error: argument --port: invalid int value: '${values.port}'\n`);
     process.exit(2);
   }
+  const already = await openedBefore();
+  if (already) {
+    console.log(`Panel already open: ${already}`);
+    console.log(NEXT_STEP);
+    if (!values['no-browser']) openBrowser(already);
+    return;
+  }
   const port = await freePort(wanted);
   S = new State(port);
   if (values.token) S.token = values.token;
@@ -735,19 +578,17 @@ async function main(): Promise<void> {
     srv.listen(port, '127.0.0.1', () => resolve());
   });
   const url = `http://127.0.0.1:${port}/#t=${S.token}`;
+  followChat();
+  announcePanel(ROOT, url);
   console.log(`Panel: ${url}`);
-  console.log('(close with Ctrl+C — Remotion Studio closes with it)');
-  if (S.studioPort) {
-    console.log(`⚠ Remotion Studio (port ${S.studioPort}) accepts connections from other machines on the network. `
-      + 'On a public network, do not allow Node through the firewall.');
-  }
+  console.log('(close with Ctrl+C — Free Motion Studio closes with it)');
+  console.log(NEXT_STEP);
   if (!values['no-browser']) setTimeout(() => openBrowser(url), 1000);
 }
 
-// Run only as a program (tests can import buildPrompt / claudeArgs / ALLOWED_TOOLS).
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((e) => {
-    console.error(`error: ${(e as Error).message}`);
+    console.error(`error: ${(e as Error).message}${blocked(e) ? '\nThis shell may not open local ports: run the command outside the sandbox, or ask the user to run it. The chat needs no port.' : ''}`);
     shutdown();
     process.exit(1);
   });

@@ -1,5 +1,5 @@
 import React from 'react';
-import {AbsoluteFill, Sequence} from 'remotion';
+import {AbsoluteFill, Sequence} from 'freemotion';
 import {Scene} from './Scene';
 import {Warnings} from './components/Warnings';
 import {MusicTrack} from './components/Sound';
@@ -10,7 +10,7 @@ import type {Project} from './types';
 
 export const Video: React.FC<{project: Project; timeline: Timeline; noCaptions?: boolean}> = ({project, timeline, noCaptions}) => {
   const {width, height} = project.format;
-  const visual = {accent: project.style?.accentColor ?? colors.weld, k: scale(width, height), width, height, vertical: height > width};
+  const visual = {accent: project.style?.accentColor ?? colors.weld, k: scale(width, height), width, height, vertical: height > width, captionSize: project.style?.captionSize};
   const vars = {'--w': `${width}px`, '--h': `${height}px`} as React.CSSProperties;
   return (
     <VisualContext.Provider value={visual}>

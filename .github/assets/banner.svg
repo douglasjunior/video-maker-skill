@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
   <title id="title">Video Maker</title>
-  <desc id="desc">An AI video editor skill for Claude Code. Raw phone clips go in; a Remotion timeline with scenes, narration, word-by-word captions, overlays and music comes out as a YouTube video and 9:16 Shorts.</desc>
+  <desc id="desc">A video editor skill for AI coding agents. Phone, camera or screen footage goes in; a timeline with scenes, narration, word-by-word captions, overlays and music comes out as a YouTube video and 9:16 Shorts.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0B1020"/>
@@ -29,8 +29,8 @@
     <text x="80" y="150" font-size="104" font-weight="800" fill="#FFFFFF" letter-spacing="1">VIDEO <tspan fill="url(#accent)">MAKER</tspan></text>
   </g>
   <g font-family="Barlow,'Helvetica Neue',Arial,sans-serif">
-    <text x="84" y="200" font-size="28" fill="#CBD5E1">Raw phone clips in. A finished YouTube video and Shorts out.</text>
-    <text x="84" y="238" font-size="22" fill="#94A3B8">A Claude Code skill powered by Remotion</text>
+    <text x="84" y="200" font-size="28" fill="#CBD5E1">Phone, camera or screen in. A published video and Shorts out.</text>
+    <text x="84" y="238" font-size="22" fill="#94A3B8">An agent skill powered by Free Motion</text>
   </g>
 
   <!-- raw clips -->

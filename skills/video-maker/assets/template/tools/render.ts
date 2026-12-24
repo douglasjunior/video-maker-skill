@@ -1,218 +1,356 @@
 /**
- * Exports the video with Remotion (see HELP below).
- * Remotion's output ("Rendered x/y" lines etc.) is passed through so the panel can show progress;
- * the panel also parses the final `DONE: <path> (` line.
+ * Exports the video (see HELP below). The picture is rendered muted, scene by scene, and each scene is cached;
+ * the sound comes from tools/mix.ts and is joined at the end, without encoding the picture again.
+ * The panel reads the "Rendered x/y" lines and the final `DONE: <path> (` line.
  */
+import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import {computeTimeline} from '../src/timeline';
+import {compositionId, computeTimeline, roundHalf, sceneCompositionId} from '../src/timeline';
+import type {SceneCalc, Timeline} from '../src/timeline';
+import type {Project} from '../src/types';
 import {
-  PendingDownload,
   askAuthorization,
   cli,
+  editName,
   fail,
+  ffprobe,
+  freeFile,
+  freemotionCommand,
+  headlessShell,
+  headlessShellPending,
+  installHeadlessShell,
   isMain,
-  mediaDuration,
-  npxExe,
+  mmss,
   numArg,
   parseTime,
   projectRoot,
-  pyFixed,
+  pyJsonDumps,
   readProject,
-  roundHalf,
+  requireFfmpeg,
+  run,
   safeName,
   setupConsole,
   spawnProcess,
   takeMulti,
 } from './common';
+import {repeatedShort} from './timeline';
+import {type MixOptions, mixAudio} from './mix';
 
-const GL_CHOICES = ['angle', 'swangle', 'egl', 'swiftshader', 'vulkan', 'angle-egl'];
-const USAGE =
-  'usage: render.ts [-h] [--fast] [--segment START END] [--composition COMPOSITION] [--output OUTPUT]\n' +
-  '                 [--gl {angle,swangle,egl,swiftshader,vulkan,angle-egl}] [--browser BROWSER] [--prepare-browser]\n' +
-  '                 [--download] [--cache-mb CACHE_MB] [--concurrency CONCURRENCY]';
-const HELP = `${USAGE}
+const GL_CHOICES = ['angle', 'swangle', 'egl', 'swiftshader', 'vulkan'];
+const HELP = `usage: render.ts [-h] [--edit FILE] [--fast] [--segment START END] [--composition ID] [--output OUTPUT]
+                 [--still TIME [TIME ...]]
+                 [--no-cache] [--gl {${GL_CHOICES.join(',')}}] [--browser BROWSER] [--concurrency N]
+                 [--prepare-browser] [--download]
 
-Exports the video with Remotion.
+Exports the video. Only the scenes that changed are rendered again; a change of sound renders nothing.
 
-  npx tsx tools/render.ts                      # final video, output/<title>.mp4 (CRF 18)
-  npx tsx tools/render.ts --fast               # draft: half resolution, CRF 28
-  npx tsx tools/render.ts --segment 1:20 1:45  # only a segment (s or mm:ss)
-  npx tsx tools/render.ts --composition Short-battery-hook
-  npx tsx tools/render.ts --gl swangle         # machine without a GPU / 3D scene coming out black
-  npx tsx tools/render.ts --prepare-browser --download   # 1st time, with authorization (~100 MB)
-
-Remotion's output ("Rendered x/y" lines etc.) is passed through so the panel can show progress.
+  node --import tsx tools/render.ts                      # final video, output/<title>.mp4 (CRF 18)
+  node --import tsx tools/render.ts --fast               # draft: half resolution, CRF 28
+  node --import tsx tools/render.ts --segment 1:20 1:45  # only a stretch (s or mm:ss)
+  node --import tsx tools/render.ts --still 0:12 0:14.5  # images of these moments, output/stills/ (seconds, instead of a draft)
+  node --import tsx tools/render.ts --edit shorts/battery.json       # a native short
+  node --import tsx tools/render.ts --composition Short-result       # an excerpt from project.json → "shorts"
+  node --import tsx tools/render.ts --prepare-browser --download     # first time, with authorization (~100 MB)
 
 options:
-  -h, --help            show this help message and exit
-  --fast                draft: --scale 0.5 and CRF 28
-  --segment START END
-  --composition COMPOSITION
-  --output OUTPUT       output file (default output/<title>[-draft].mp4)
-  --gl {angle,swangle,egl,swiftshader,vulkan,angle-egl}
-                        OpenGL renderer
-  --browser BROWSER     path to a local Chrome/Chromium (or the VIDEO_MAKER_BROWSER variable)
+  --output OUTPUT       default output/<title>[-draft].mp4
+  --no-cache            renders every scene again
+  --gl RENDERER         OpenGL backend; "swangle" when 3D comes out black or there is no GPU
+  --browser BROWSER     path of a Chrome/Chromium (or the VIDEO_MAKER_BROWSER variable)
+  --concurrency N       browser tabs in parallel (default: up to 4; more is often slower)
   --prepare-browser     only installs the render browser (use with --download)
-  --download            authorizes Remotion to download Chrome Headless Shell (~100 MB) the 1st time
-  --cache-mb CACHE_MB   Remotion video frame cache in MB (default: 1/6 of RAM)
-  --concurrency CONCURRENCY
-                        frames in parallel (e.g. 4 or 50%)
+  --download            authorizes downloading the render browser (~100 MB)
 `;
 
-const BROWSER_NAMES = new Set(['chrome-headless-shell', 'chrome-headless-shell.exe', 'headless_shell', 'headless_shell.exe']);
+const CACHE_DAYS = 14;
+/** What does not change the picture, at each level. Everything else is part of the cache key. */
+const NOT_PICTURE = {
+  project: ['scenes', 'shorts', 'title', 'narration', 'music', 'originalAudio', 'originalAudioUnderSpeech', 'loudness'],
+  place: ['start', 'index', 'warnings', 'narration'],
+  scene: ['name', 'chapter', 'notes', 'narration', 'shots', 'overlays'], // shots and overlays: as calculated, below
+  shot: ['volume', 'volumeUnderSpeech', 'note'],
+  overlay: ['sound', 'soundVolume', 'volume', 'note'],
+};
 
-export function remotionBrowserInstalled(root: string): boolean {
-  const folder = path.join(root, 'node_modules', '.remotion');
-  const walk = (dir: string): boolean => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, {withFileTypes: true});
-    } catch {
-      return false;
-    }
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        if (walk(p)) return true;
-      } else if (BROWSER_NAMES.has(e.name)) {
-        try {
-          if (fs.statSync(p).isFile()) return true;
-        } catch {
-          /* broken link */
-        }
-      }
-    }
-    return false;
-  };
-  return walk(folder);
-}
+type Quality = {draft: boolean; gl?: string; browser: string; concurrency: number};
 
-function videoCache(mb?: number): number {
-  if (mb) return mb * 1024 * 1024;
-  let total = 8 * 1024 ** 3;
-  try {
-    total = os.totalmem() || total;
-  } catch {
-    /* default */
+// ------------------------------------------------------------------ cache
+
+/** Fingerprint of the drawing code, fonts and library: any change renders everything again. */
+function codeFingerprint(root: string): string {
+  const hash = createHash('sha1');
+  let sources = '';
+  for (const folder of ['src', 'public/fonts']) {
+    for (const file of (fs.readdirSync(path.join(root, folder), {recursive: true}) as string[]).sort()) {
+      const full = path.join(root, folder, file);
+      if (!fs.statSync(full).isFile()) continue;
+      const content = fs.readFileSync(full);
+      hash.update(file).update(content);
+      if (/\.tsx?$/.test(file)) sources += content.toString('utf-8').replace(/'/g, '"'); // staticFile('images/logo.png')
+    }
   }
-  return Math.max(512 * 1024 ** 2, Math.min(4 * 1024 ** 3, Math.floor(total / 6)));
+  hash.update(fs.readFileSync(path.join(root, 'package.json')));
+  const code = hash.digest('hex');
+  return [code, ...mediaFingerprint(root, sources)].join('\n');
 }
 
-function usageError(msg: string): never {
-  process.stderr.write(`${USAGE}\nrender.ts: error: ${msg}\n`);
-  process.exit(2);
+/** Files of public/ mentioned anywhere in the text, with size and date. A clip also brings its tracking file; models go by the name alone. */
+function mediaFingerprint(root: string, data: string): string[] {
+  const found = new Set<string>();
+  for (const [, text] of data.matchAll(/"((?:[^"\\\n]|\\.){1,200}\.\w{1,5})"/g)) {
+    for (const candidate of [text, `models3d/${text}`, `tracking/${path.parse(text).name}.json`]) {
+      if (/^\.\.?\//.test(candidate)) continue; // an import of the code
+      const stat = fs.statSync(path.join(root, 'public', candidate), {throwIfNoEntry: false});
+      if (stat?.isFile()) found.add(`${candidate}|${stat.size}|${stat.mtimeMs}`);
+    }
+  }
+  return [...found].sort();
 }
 
-const browserPending = (root: string) =>
-  new PendingDownload(
-    "Remotion's Chrome Headless Shell (used only for rendering)",
-    '~100 MB',
-    'remotion.media / Google storage',
-    path.join(root, 'node_modules', '.remotion'),
-  );
+const without = (value: object, skip: string[]) => Object.fromEntries(Object.entries(value).filter(([key]) => !skip.includes(key)));
+
+export function pictureKey(root: string, code: string, project: Project, quality: Quality, scn: SceneCalc): string {
+  const drawn = {
+    ...without(scn, NOT_PICTURE.place),
+    scene: without(scn.scene, NOT_PICTURE.scene),
+    shots: scn.shots.map((s) => ({...without(s, NOT_PICTURE.shot), shot: without(s.shot, NOT_PICTURE.shot)})),
+    overlays: scn.overlays.map((o) => ({...o, overlay: without(o.overlay, NOT_PICTURE.overlay), shot: null})), // shot: made from the overlay
+  };
+  const data = pyJsonDumps(JSON.parse(JSON.stringify({settings: without(project, NOT_PICTURE.project), drawn})), true);
+  return createHash('sha1')
+    .update([code, quality.draft, quality.gl ?? '', data, ...mediaFingerprint(root, data)].join('\n'))
+    .digest('hex')
+    .slice(0, 20);
+}
+
+function cleanCache(folder: string): void {
+  const day = 24 * 3600 * 1000;
+  for (const file of fs.readdirSync(folder)) {
+    const full = path.join(folder, file);
+    const days = /^(work|sound)-/.test(file) ? 1 : CACHE_DAYS; // left behind by an interrupted render
+    if (Date.now() - fs.statSync(full).mtimeMs > days * day) fs.rmSync(full, {recursive: true, force: true});
+  }
+}
+
+// ------------------------------------------------------------------ picture
+
+const renderError = (log: string): string => `the render failed:\n${log.trim().slice(-3000)}${/webgl|\bgl\b|gpu|three/i.test(log) ? '\nIf it is a 3D scene, try --gl swangle.' : ''}`;
+
+/** Renders compositions, muted, to `<folder>/<id>.mp4`. One build and one browser for all of them. */
+async function renderPictures(root: string, ids: string[], folder: string, quality: Quality, total: number, frames?: [number, number]): Promise<void> {
+  const args = [...freemotionCommand(root), 'render', ...ids, '--out-dir', folder, '--muted', '--progress', 'json', '--no-download'];
+  args.push('--browser-executable', quality.browser, '--concurrency', String(quality.concurrency), '--image-format', 'jpeg');
+  args.push(...(quality.draft ? ['--scale', '0.5', '--crf', '28', '--jpeg-quality', '70'] : ['--crf', '18', '--jpeg-quality', '92']));
+  // decoded frames of the clips: enough to be fast, without starving a Studio that is open
+  args.push('--video-cache-mb', String(Math.round(Math.max(512, Math.min(4096, os.totalmem() / 6 / 1024 ** 2)))));
+  if (quality.gl) args.push('--gl', quality.gl);
+  if (frames) args.push('--frames', `${frames[0]}-${frames[1]}`);
+  const proc = spawnProcess(args, {cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env, FORCE_COLOR: '0'}});
+  let finished = 0;
+  let log = '';
+  let pending = '';
+  proc.stdout!.on('data', (d: Buffer) => {
+    pending += d.toString('utf-8');
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop() ?? '';
+    for (const line of lines) {
+      let event: any;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        log += `${line}\n`;
+        continue;
+      }
+      if (event.phase === 'bundle' && event.status === 'start') console.log('Bundling…');
+      if (event.phase === 'render') console.log(`Rendered ${finished + event.done}/${total}`);
+      if (event.phase === 'done') finished += event.frames;
+      if (event.phase === 'error') log += `${event.message}\n`;
+    }
+  });
+  proc.stderr!.on('data', (d: Buffer) => (log += d.toString('utf-8')));
+  const code = await new Promise<number>((resolve) => {
+    proc.on('error', () => resolve(1));
+    proc.on('close', (c) => resolve(c ?? 1));
+  });
+  if (code !== 0) fail(renderError(log));
+}
+
+const countFrames = (file: string): number => Number(ffprobe(file).streams?.find((s: any) => s.codec_type === 'video')?.nb_frames ?? 0);
+
+/** Renders the scenes that are not in the cache and returns one file per scene, in order. */
+async function renderScenes(root: string, edit: string, project: Project, timeline: Timeline, quality: Quality, cache: string, reuse: boolean): Promise<string[]> {
+  const code = codeFingerprint(root);
+  const files = timeline.scenes.map((scn) => path.join(cache, `${pictureKey(root, code, project, quality, scn)}.mp4`));
+  const missing = new Map<string, SceneCalc>();
+  timeline.scenes.forEach((scn, i) => {
+    if (!reuse || !fs.existsSync(files[i])) missing.set(files[i], scn);
+    else fs.utimesSync(files[i], new Date(), new Date()); // keeps what is still in use
+  });
+  console.log(`Scenes: ${missing.size} to render, ${timeline.scenes.length - missing.size} from the cache`);
+  if (missing.size) {
+    const work = fs.mkdtempSync(path.join(cache, 'work-'));
+    const jobs = [...missing].map(([file, scn]) => ({file, scn, id: sceneCompositionId(edit, scn)}));
+    try {
+      await renderPictures(root, jobs.map((j) => j.id), work, quality, jobs.reduce((n, j) => n + j.scn.frames, 0));
+      for (const {file, scn, id} of jobs) {
+        const made = path.join(work, `${id}.mp4`);
+        if (countFrames(made) !== scn.frames) fail(`scene "${scn.scene.id}" came out with ${countFrames(made)} frames instead of ${scn.frames}`);
+        fs.renameSync(made, file);
+      }
+    } finally {
+      fs.rmSync(work, {recursive: true, force: true});
+    }
+  }
+  return files;
+}
+
+/** An export may already be approved or published: it is kept, with its date in the name. Returns where the new one goes. */
+function keepPrevious(output: string): string {
+  const stat = fs.statSync(output, {throwIfNoEntry: false});
+  if (!stat) return output;
+  const {dir, name, ext} = path.parse(output);
+  const date = new Date(stat.mtimeMs - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', '-').replace(':', '');
+  const kept = freeFile(dir, `${name}-${date}`, ext);
+  try {
+    fs.renameSync(output, kept);
+  } catch {
+    console.log(`⚠ ${output} is open in another program: it stays there, and the new export gets another name`);
+    return freeFile(dir, name, ext);
+  }
+  console.log(`The previous export was kept: ${kept}`);
+  return output;
+}
+
+/** Joins the pictures and the sound; the picture is only copied. */
+function join(pictures: string[], sound: string, output: string): void {
+  const {ffmpeg} = requireFfmpeg();
+  const list = `${sound}.txt`;
+  fs.writeFileSync(list, pictures.map((f) => `file '${f.split(path.sep).join('/').replace(/'/g, "'\\''")}'\n`).join(''));
+  const partial = output.replace(/(\.\w+)$/, '.partial$1');
+  try {
+    run([ffmpeg, '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-i', sound, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', partial]);
+    fs.renameSync(partial, output);
+  } finally {
+    fs.rmSync(list, {force: true});
+    fs.rmSync(partial, {force: true});
+  }
+}
+
+// ------------------------------------------------------------------ main
+
+function chooseBrowser(root: string, explicit: string | undefined, download: boolean): string {
+  const given = explicit || process.env.VIDEO_MAKER_BROWSER;
+  if (given) {
+    if (!fs.existsSync(given)) fail(`browser not found: ${given}`);
+    return path.resolve(given);
+  }
+  const installed = headlessShell();
+  if (installed) return installed;
+  if (!download) askAuthorization([headlessShellPending()], 'Alternative without a download: --browser PATH_TO_INSTALLED_CHROME.');
+  console.log('downloading the render browser (first time only)…');
+  return installHeadlessShell(root);
+}
 
 async function main(): Promise<void> {
   setupConsole();
-  const seg = takeMulti(process.argv.slice(2), '--segment', 2);
+  const still = takeMulti(process.argv.slice(2), '--still');
+  const segment = takeMulti(still.rest, '--segment', 2);
   const {values: a} = cli(
     HELP,
     {
       fast: {type: 'boolean'},
       composition: {type: 'string'},
       output: {type: 'string'},
+      'no-cache': {type: 'boolean'},
       gl: {type: 'string'},
       browser: {type: 'string'},
       'prepare-browser': {type: 'boolean'},
       download: {type: 'boolean'},
-      'cache-mb': {type: 'string'},
       concurrency: {type: 'string'},
     },
-    seg.rest,
+    segment.rest,
   );
-  if (a.gl !== undefined && !GL_CHOICES.includes(a.gl)) {
-    usageError(`argument --gl: invalid choice: '${a.gl}' (choose from ${GL_CHOICES.map((c) => `'${c}'`).join(', ')})`);
-  }
-  const composition = a.composition ?? 'Video';
-  const cacheMb = a['cache-mb'] !== undefined ? numArg(a['cache-mb'], 0, '--cache-mb', true) : undefined;
-
+  if (a.gl !== undefined && !GL_CHOICES.includes(a.gl)) fail(`--gl: choose from ${GL_CHOICES.join(', ')}`, 2);
   const root = projectRoot();
+  const browser = chooseBrowser(root, a.browser, !!a.download);
   if (a['prepare-browser']) {
-    if (remotionBrowserInstalled(root)) {
-      console.log("Remotion's render browser is already installed.");
-      return;
+    console.log(`The render browser is ready: ${browser}`);
+    return;
+  }
+  const started = Date.now();
+  const project = readProject(root);
+  const timeline = computeTimeline(project);
+  const {fps} = timeline;
+  const edit = editName(root);
+  // more tabs than this compete with the video decoder and the encoder: 4 beat 8 on a 10-core laptop
+  const concurrency = a.concurrency ? numArg(a.concurrency, 0, '--concurrency', true) : Math.max(1, Math.min(4, os.cpus().length - 2));
+  const quality: Quality = {draft: !!a.fast, gl: a.gl, browser, concurrency};
+
+  const repeated = repeatedShort(root);
+  if (repeated) fail(repeated);
+  const wanted = a.composition && a.composition !== compositionId(edit) ? a.composition : null;
+  const excerpt = wanted ? (project.shorts ?? []).find((s) => compositionId(s.id) === wanted || s.id === wanted) : undefined;
+  if (wanted && !excerpt) {
+    fail(`--composition: "${wanted}" is not in project.json → "shorts". For shorts/NAME.json use --edit shorts/NAME.json`);
+  }
+
+  if (still.values) {
+    if (!still.values.length) fail('--still: say at least one time', 2);
+    if (wanted) fail('--still works on the whole edit, not on an excerpt');
+    for (const value of still.values) {
+      const frame = Math.min(timeline.total - 1, Math.max(0, roundHalf(parseTime(value) * fps)));
+      const image = path.join(root, 'output', 'stills', `${compositionId(edit).toLowerCase()}-${value.replace(/[^\d.]+/g, '_')}.png`);
+      fs.mkdirSync(path.dirname(image), {recursive: true});
+      const args = [...freemotionCommand(root), 'render', compositionId(edit), '--frame', String(frame), '--output', image, '--no-download', '--browser-executable', browser];
+      const r = run([...args, ...(a.gl ? ['--gl', a.gl] : [])], {cwd: root, check: false});
+      if (r.code !== 0) fail(renderError(r.stderr || r.stdout));
+      console.log(path.relative(process.cwd(), image));
     }
-    if (!a.download) askAuthorization([browserPending(root)]);
-    const p = spawnProcess([npxExe(), 'remotion', 'browser', 'ensure'], {cwd: root, stdio: 'inherit'});
-    const code = await new Promise<number>((resolve) => {
-      p.on('error', () => resolve(1));
-      p.on('close', (c) => resolve(c ?? 1));
-    });
-    process.exit(code);
+    return;
   }
-  const project: any = readProject(root);
-  const fps: number = project.format.fps;
-  let total: number;
-  if (composition === 'Video') {
-    total = computeTimeline(project).total;
-  } else {
-    const sid = composition.startsWith('Short-') ? composition.slice('Short-'.length) : composition;
-    const s = (project.shorts || []).find((x: any) => x.id.replace(/ /g, '-') === sid || x.id === sid);
-    total = s ? roundHalf((s.end - s.start) * fps) : 10 ** 9;
+
+  // the stretch of the timeline to export, when it is not the whole edit
+  let range: [number, number] | undefined;
+  if (excerpt) range = [roundHalf(excerpt.start * fps), roundHalf(excerpt.end * fps)];
+  if (segment.values) {
+    if (excerpt) fail('--segment works on the whole edit, not on an excerpt');
+    range = [Math.max(0, roundHalf(parseTime(segment.values[0]) * fps)), Math.min(timeline.total, roundHalf(parseTime(segment.values[1]) * fps))];
+    if (range[1] <= range[0]) fail('invalid segment');
   }
-  let name = safeName(project.title || 'video').toLowerCase();
-  if (composition !== 'Video') name += '-' + safeName(composition).toLowerCase();
-  if (a.fast) name += '-draft';
-  const args = [npxExe(), 'remotion', 'render', composition];
-  if (seg.values) {
-    const q0 = Math.max(0, roundHalf(parseTime(seg.values[0]) * fps));
-    const q1 = Math.min(total - 1, roundHalf(parseTime(seg.values[1]) * fps) - 1);
-    if (q1 <= q0) fail('invalid segment');
-    args.push(`--frames=${q0}-${q1}`);
-    name += `-segment-${q0}-${q1}`;
+
+  const parts = [safeName(project.title || 'video').toLowerCase(), excerpt?.id ?? edit, a.fast && 'draft', segment.values && range?.join('-')];
+  let output = path.resolve(a.output ?? path.join(root, 'output', `${parts.filter(Boolean).join('-')}.mp4`));
+  const cache = path.join(root, 'output', '.cache');
+  fs.mkdirSync(cache, {recursive: true});
+  fs.mkdirSync(path.dirname(output), {recursive: true});
+  cleanCache(cache);
+
+  const sound = path.join(cache, `sound-${process.pid}.flac`);
+  const mixOptions: MixOptions = range ? {range} : {};
+  try {
+    const mix = mixAudio(root, project, timeline, sound, mixOptions);
+    mix.catch(() => {}); // reported below, after the picture
+    let pictures: string[];
+    if (range) {
+      const work = fs.mkdtempSync(path.join(cache, 'work-'));
+      const id = compositionId(excerpt ? excerpt.id : edit);
+      await renderPictures(root, [id], work, quality, range[1] - range[0], excerpt ? undefined : [range[0], range[1] - 1]);
+      pictures = [path.join(work, `${id}.mp4`)];
+    } else {
+      pictures = await renderScenes(root, edit, project, timeline, quality, cache, !a['no-cache']);
+    }
+    const {loudness, seconds} = await mix;
+    console.log(`Sound: ${loudness.integrated} LUFS, true peak ${loudness.truePeak} dBTP`);
+    if (!a.fast && !segment.values) output = keepPrevious(output);
+    join(pictures, sound, output);
+    if (range) fs.rmSync(path.dirname(pictures[0]), {recursive: true, force: true});
+    const size = fs.statSync(output).size / 1e6;
+    console.log(`DONE: ${path.relative(process.cwd(), output)} (${mmss(seconds)} of video, ${size.toFixed(1)} MB, in ${Math.round((Date.now() - started) / 1000)}s)`);
+  } finally {
+    fs.rmSync(sound, {force: true});
   }
-  const output = a.output ? a.output : path.join(root, 'output', `${name}.mp4`);
-  fs.mkdirSync(path.dirname(path.resolve(output)), {recursive: true});
-  args.push(output);
-  args.push('--codec=h264', '--audio-codec=aac', '--audio-bitrate=192k', '--pixel-format=yuv420p');
-  if (a.fast) args.push('--scale=0.5', '--crf=28', '--jpeg-quality=70');
-  else args.push('--crf=18');
-  if (a.gl) args.push(`--gl=${a.gl}`);
-  if (a.concurrency) args.push(`--concurrency=${a.concurrency}`);
-  // Remotion's compositor caches video frames (default: half the RAM). With the Studio open at the
-  // same time this can run out of memory (process killed with SIGKILL). We cap it at 1/6 of RAM, between 512 MB and 4 GB.
-  args.push(`--offthreadvideo-cache-size-in-bytes=${videoCache(cacheMb)}`);
-  // network that blocks the Chrome Headless Shell download (remotion.media): point to a local Chrome/Chromium
-  const browser = a.browser || process.env.VIDEO_MAKER_BROWSER;
-  if (browser) args.push(`--browser-executable=${browser}`);
-  else if (!remotionBrowserInstalled(root) && !a.download) {
-    askAuthorization([browserPending(root)], 'Alternative without a download: --browser PATH_TO_INSTALLED_CHROME.');
-  }
-  console.log('> ' + args.map((x, i) => (i === 0 ? path.basename(x) : x)).join(' '));
-  const t0 = Date.now();
-  // Relative --output: Remotion runs in the project folder; the Python tool resolved it against the cwd.
-  const outputAbs = path.resolve(output);
-  if (a.output && !path.isAbsolute(output)) args[args.indexOf(output)] = outputAbs;
-  const proc = spawnProcess(args, {cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env, FORCE_COLOR: '0'}});
-  let pending = '';
-  const onData = (d: Buffer) => {
-    pending += d.toString('utf-8');
-    const parts = pending.split(/\r\n|\r|\n/);
-    pending = parts.pop() ?? '';
-    for (const line of parts) process.stdout.write(line + '\n');
-  };
-  proc.stdout!.on('data', onData);
-  proc.stderr!.on('data', onData);
-  const code = await new Promise<number>((resolve) => {
-    proc.on('error', () => resolve(1));
-    proc.on('close', (c) => resolve(c ?? 1));
-  });
-  if (pending) process.stdout.write(pending + '\n');
-  if (code !== 0) fail('the render failed. If it is a 3D/WebGL scene, try: --gl swangle (see docs/README)');
-  const d = mediaDuration(outputAbs);
-  const size = fs.statSync(outputAbs).size;
-  console.log(`DONE: ${output} (${pyFixed(d, 1)}s of video, ${pyFixed(size / 1e6, 1)} MB, in ${pyFixed((Date.now() - t0) / 1000, 0)}s)`);
 }
 
 if (isMain(import.meta.url)) main().catch((e) => fail(e instanceof Error ? e.message : String(e)));

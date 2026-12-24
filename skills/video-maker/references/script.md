@@ -1,53 +1,57 @@
-# Narration script — write to be spoken
+# Script: written to be spoken, and true
 
-The text becomes a voice (synthetic or the author's own). Write it the way the author would explain the
-project to a friend at the workbench, not like a manual.
+The text becomes a voice, synthetic or the author's own. Write it the way the author would explain it to a friend, not like
+documentation. Everything is in the video's language (`narration.language`, ISO 639-1); the examples are in English.
 
-Write in the video's language: `project.json → narration.language` (ISO 639-1, default `"en"`). The same
-code drives voice generation and transcription. The rules below apply to any language; the examples are in English.
+## First the facts, then the text
 
-## Rules
+Before writing, list what the video will claim: numbers, names, versions, causes, "the first", "the only", "always". For each one,
+where it comes from: seen in the footage (clip and time), measured (`LOG.md`), said by the author, official source (link). What has no
+origin becomes a question to the author or leaves the text. After the text is written, go through it again **sentence by sentence**
+against the footage: that is when wrong versions, swapped names and results that changed on the second try show up.
 
-1. **Short sentences.** One idea per sentence. Up to ~20 words. Too many "and"s? Split it.
-2. **Conversational, first person.** "I used", "look here", "the trick is…". Never "in this video we will demonstrate".
-3. **Punctuation is breathing.** Comma = short pause; period = pause; ellipses sparingly; em dashes are read
-   poorly by synthetic voices (prefer a comma). A question mark changes the intonation — use it for real questions.
-4. **Numbers**: spell them out when the reading is ambiguous or sounds odd ("twelve volts", "seven
-   amp-hours", "eighteen fifty"). Acronyms: spaced letters or the way people say them ("D C", "UPS").
-   Always spell out units ("volts", not "V"). On screen (list, label) use the symbol: "12 V".
-5. **Don't describe what the picture already shows** ("now I pick up the screwdriver"). Say the **why** and the
-   **caution**: "tighten it just until it touches, or the plastic cracks".
-6. **Pace**: ~15 characters per second (≈ 160 words/min in English). An 8 s scene holds ~120 characters.
-   If the scene has 40 s of assembly and you only have one sentence, either the scene speeds up too much
-   (`speedup` mode) or there's leftover footage — adjust the text or the shots.
-7. **NEVER invent project facts**: values (voltage, current, runtime), part models, prices, where it was
-   bought, test results. If it's not in the material and the author didn't say it, ask — or write the generic
-   sentence and add a note in the scene's `notes` ("confirm measured runtime"). Mention it in your reply.
-8. **Safety** (electricity, lithium batteries, tools): when there's a risk, one clear sentence of caution.
-   Don't dramatize.
-9. **Hook** (scene 1): the result or the question, in up to 2 sentences. No "hey guys, what's up?" before it.
-10. **Closing**: one sentence with the result, one with the next step, one short call to action.
+- **Never invent**: values, results, prices, models, opinions, experiences or habits of the author. "I spent years with this" is a fact
+  about a person; ask. A better sentence isn't worth a false one.
+- Say what was tested, and how far. "In my test, on this machine" is more convincing than "it always works".
+- Something may have changed since it was recorded (versions, prices, rules): check on the day of the script.
+- A confirmation still missing goes to the scene's `notes`, and into your message.
 
-## Continuity between scenes
+## Rules of the text
 
-- Each scene is generated separately (with the neighboring text as context on ElevenLabs). End scenes on a
-  complete sentence and don't start a scene with "and…".
-- Words used in `onWord` (list, highlight) must appear in the text exactly as written (accents/case
-  don't matter). If you change the text, check the `onWord`.
+1. **Short sentences**, one idea each, up to ~20 words. Too many "and"s? Split.
+2. **The author's words.** Ask for an audio or a text of them talking about it, and borrow the vocabulary. Text written in the
+   author's way sounds far less robotic in a cloned voice than correct, neutral text.
+3. **Punctuation is breathing.** Comma: short pause. Period: pause. No em dashes, parentheses or lists; ellipses rarely. A question mark
+   changes the intonation: only in real questions.
+4. **Numbers and acronyms** the way people say them, when the reading is ambiguous. On screen, the symbol: "12 V". For names the voice
+   gets wrong use `narration.pronunciation`, not a misspelled script.
+5. **Don't narrate what the picture shows** ("now I click the button"). Say the why, the catch, what to notice.
+6. **Pace**: ~15 characters per second (≈160 words/min). An 8 s scene holds ~120 characters.
+7. **Up to ~350 characters per scene.** Long blocks lose quality in synthetic voices, and a mistake costs the whole block again.
+8. Scenes begin and end on complete sentences; don't start with "and…". A deliberate pause is worth more than an effect.
+9. In another language, rewrite the idea. Translated jokes and idioms are the first thing that sounds wrong.
+10. Humor and opinion are the author's. Offer it as an option, and if it needs explaining, cut it.
+11. Risk (electricity, tools, data loss): one clear sentence of caution, without drama.
+
+## Structure
+
+**First 15 seconds**: what the title promised, already visible, and the reason to stay. No greeting, no channel presentation, no
+history. **Middle**: each scene answers a question the previous one raised; the best thing isn't kept for the end without saying it is
+coming. **End**: the result, one honest limitation, one next step. One request (subscribe, link), not four.
+
+By type: *tutorial* → result, what you need, steps, test. *Comparison* → what is compared and how, results from the least to the most
+surprising, for whom each one is. *Story or build* → the problem, attempts, the turn, the result. *Opinion* → the claim, the best
+argument against it, why you hold it. For Shorts, the script is another one: `shorts.md`.
 
 ## Example
 
-Bad:
-> In this video I will demonstrate the construction of a UPS utilizing a 12V 7Ah battery, wherein I first
-> take the screwdriver and screw down the base.
+> **Bad:** In this video I will demonstrate the construction of a UPS utilizing a 12V 7Ah battery, wherein I first take the screwdriver.
+>
+> **Good:** The power went out at home, and the internet kept working. Today I'll show you how I built this UPS. The secret is
+> keeping the charger always on: it keeps the battery full, and the converter gives the router a steady twelve volts.
 
-Good:
-> The power went out at home, and the internet kept working. Today I'll show you how I built this UPS.
-> To build it, I used a twelve-volt battery, a charger, a converter and a few wires.
-> The secret is keeping the charger always on: it keeps the battery full, and the converter delivers a steady
-> twelve volts to the router.
+## Approval
 
-## Before generating the narration
-
-- Show the user the whole script (ElevenLabs costs credits). Point out what's in `notes`.
-- Run `generate_narration.ts --estimate` and report characters/credits.
+Show the **whole** text at once, scene by scene, with the length, what you need confirmed, and two or three alternatives only where taste
+decides (opening, joke, ending). Read it aloud in your head: what can't be said in one breath is too long. Words used in
+`onWord`/`cues` must appear in the text. Then `generate_narration.ts --estimate` and report the cost.

@@ -1,8 +1,9 @@
 import React from 'react';
-import {AbsoluteFill, Html5Audio, Sequence, interpolate, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Audio, Sequence, interpolate, staticFile, useCurrentFrame} from 'freemotion';
 import type {SceneCalc, OverlayCalc} from './timeline';
 import type {Project} from './types';
 import {Warnings} from './components/Warnings';
+import {Animation} from './components/Animation';
 import {Scene3D} from './components/Scene3D';
 import {Highlight, Image, List} from './components/Graphics';
 import {Captions} from './components/Captions';
@@ -14,7 +15,7 @@ import {colors} from './theme';
 
 // layer order (bottom to top)
 const LAYER: Record<string, number> = {
-  impactWord: 1, skeleton: 1.5, trail: 1.6, objectInHand: 1.7, scene3d: 2, image: 2, highlight: 3, list: 4, infoText: 4, title: 5, hook: 6, effect: 9,
+  clip: 0.5, impactWord: 1, skeleton: 1.5, trail: 1.6, objectInHand: 1.7, scene3d: 2, animation: 2, image: 2, highlight: 3, list: 4, infoText: 4, title: 5, hook: 6, effect: 9,
 };
 
 const OverlayView: React.FC<{oc: OverlayCalc; scn: SceneCalc}> = ({oc, scn}) => {
@@ -31,17 +32,21 @@ const OverlayView: React.FC<{oc: OverlayCalc; scn: SceneCalc}> = ({oc, scn}) => 
         <ObjectInHand {...base} model={o.model} animation={o.animation} hand={o.hand} scale={o.scale} offset={o.offset} spin={o.spin} turn={o.turn} shadow={o.shadow} critter={o.critter} />
       );
     case 'title':
-      return <Title text={o.text} subtitle={o.subtitle} style={o.style} number={o.number} frames={q} />;
+      return <Title text={o.text} subtitle={o.subtitle} style={o.style} kicker={o.kicker} number={o.number} frames={q} />;
     case 'infoText':
       return <InfoText text={o.text} subtitle={o.subtitle} side={o.side} frames={q} />;
     case 'highlight':
       return <Highlight x={o.x} y={o.y} radius={o.radius} label={o.label} dim={o.dim} frames={q} />;
     case 'list':
       return <List title={o.title} items={oc.items ?? []} side={o.side} check={o.check} frames={q} />;
+    case 'clip':
+      return oc.shot ? <Shot sc={oc.shot} /> : null;
     case 'image':
       return <Image file={o.file} position={o.position} caption={o.caption} frames={q} />;
     case 'scene3d':
       return <Scene3D scene={o.scene} props={o.props} screen={o.screen} frames={q} />;
+    case 'animation':
+      return <Animation name={o.name} props={o.props} screen={o.screen} cues={oc.cues} frames={q} />;
     case 'hook':
       return <Hook text={o.text} frames={q} />;
     case 'impactWord':
@@ -76,13 +81,13 @@ export const Scene: React.FC<{scn: SceneCalc; project: Project; noCaptions?: boo
     <AbsoluteFill style={{background: colors.graphite}}>
       {scn.shots.map((sc, i) => (
         <Sequence key={`t${i}`} from={sc.from} durationInFrames={sc.frames} name={sc.frozen ? 'frozen (missing image)' : `shot ${sc.index + 1}`}>
-          <Shot sc={sc} />
+          <Shot sc={sc} narration={scn.narration} />
         </Sequence>
       ))}
 
       {scn.narration && narr?.file && !scn.narration.estimated ? (
         <Sequence from={scn.narration.from} durationInFrames={scn.narration.frames + 2} name="narration" layout="none">
-          <Html5Audio src={staticFile(narr.file)} volume={narr.volume ?? 1} />
+          <Audio src={staticFile(narr.file)} volume={narr.volume ?? 1} />
         </Sequence>
       ) : null}
 

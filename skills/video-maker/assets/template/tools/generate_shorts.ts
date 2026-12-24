@@ -1,13 +1,13 @@
 /**
  * Creates a 9:16 Short/Reels from a segment of the long video. Port of generate_shorts.py.
- * Run: npx tsx tools/generate_shorts.ts --help
+ * Run: node --import tsx tools/generate_shorts.ts --help
  */
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
 import {
-  MODELS_DIR, PendingDownload, download, fail, ffprobe, mmss, parseTime, projectRoot, readProject, requireFfmpeg,
+  MODELS_DIR, PendingDownload, createShort, download, fail, ffprobe, mmss, parseTime, projectRoot, readProject, requireFfmpeg,
   safeName, saveProject, setupConsole,
 } from './common';
 import {computeTimeline, type Timeline, type ShotCalc} from '../src/timeline';
@@ -21,12 +21,12 @@ const HELP = `Creates a 9:16 Short/Reels from a segment of the long video.
   2) face via MediaPipe FaceDetector (needs a Chrome and its 0.2 MB model, downloaded with --download);
   3) center of motion between frames (no dependencies); 4) fixed --center. The "camera" path is smoothed (no jerks).
 - Big word-by-word captions and a hook in the first ~3 s (Short.tsx component).
-- Saves to project.json → "shorts" and creates the "Short-<id>" composition in Remotion.
+- Saves to project.json → "shorts" and creates the "Short-<id>" composition.
 
 Usage:
-  npx tsx tools/generate_shorts.ts --id battery --start 1:10 --end 2:05 --hook "This UPS *lasts 4 hours*"
-  npx tsx tools/generate_shorts.ts --id test --scenes test closing --hook "Did it work?"
-Then: npx tsx tools/render.ts --composition Short-battery
+  node --import tsx tools/generate_shorts.ts --id result --start 1:10 --end 2:05 --hook "This UPS *lasts 4 hours*"
+  node --import tsx tools/generate_shorts.ts --id test --scenes test closing --hook "Did it work?"
+Then: node --import tsx tools/render.ts --composition Short-result
 
 Options:
   --id ID               short name of the short (becomes Short-<id>) (required)
@@ -36,8 +36,9 @@ Options:
   --hook TEXT           hook text; *asterisks* highlight words
   --max S               max duration (s). Shorts: up to 180; Reels: up to 90 (recommended ≤ 60). Default 60
   --center X            no analysis: use this fixed center (0..1)
+  --native              creates an empty shorts/<id>.json instead: a vertical edit of its own (only --id is needed)
   --download            authorizes downloading the face detector model (~0.2 MB) — only after the user agrees
-  --browser PATH        Chrome/Edge/Chromium for the face detector (default: VIDEO_MAKER_BROWSER, Remotion's, system)
+  --browser PATH        Chrome/Edge/Chromium for the face detector (default: VIDEO_MAKER_BROWSER, the render's, system)
   -h, --help            show this help`;
 
 const STEP = 0.5; // s between samples
@@ -224,6 +225,7 @@ async function main(): Promise<void> {
         hook: {type: 'string'},
         max: {type: 'string', default: '60'},
         center: {type: 'string'},
+        native: {type: 'boolean', default: false},
         download: {type: 'boolean', default: false},
         browser: {type: 'string'},
         help: {type: 'boolean', short: 'h', default: false},
@@ -248,6 +250,13 @@ async function main(): Promise<void> {
 
   const {ffmpeg: ff} = requireFfmpeg();
   const root = projectRoot();
+  const sid = safeName(a.id).toLowerCase().replace(/_/g, '-');
+  if (fs.existsSync(path.join(root, 'shorts', `${sid}.json`))) fail(`shorts/${sid}.json already has this name: choose another --id`);
+  if (a.native) {
+    createShort(root, sid);
+    console.log(`Write its scenes and use --edit shorts/${sid}.json in every tool`);
+    return;
+  }
   let project: Project = readProject(root);
   const timeline = computeTimeline(project);
   const fps = timeline.fps;
@@ -332,7 +341,6 @@ async function main(): Promise<void> {
     else if (usedFace) console.log('  (followed the face — MediaPipe FaceDetector)');
   }
 
-  const sid = safeName(a.id).toLowerCase().replace(/_/g, '-');
   const short: Short = {
     id: sid, start: round(start, 3), end: round(end, 3), reframe: points,
   };
@@ -343,7 +351,7 @@ async function main(): Promise<void> {
   project.shorts = shorts;
   saveProject(root, project);
   console.log(`Short '${sid}': ${mmss(start)}–${mmss(end)} (${(end - start).toFixed(1)}s), ${points.length} reframe points`);
-  console.log(`Render: npx tsx tools/render.ts --composition Short-${sid}`);
+  console.log(`Render: node --import tsx tools/render.ts --composition Short-${sid}`);
 }
 
 main().catch((e) => fail(String((e as Error)?.stack || e)));

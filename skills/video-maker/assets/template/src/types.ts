@@ -43,7 +43,11 @@ export type Shot = {
   replaceBackground?: string;
   /** mirror horizontally */
   mirror?: boolean;
-  /** free-form note (Claude writes down why it picked the shot) */
+  /** scenes with mode "cut": this shot enters when the narration says this word */
+  onWord?: string;
+  /** seconds added to `onWord` (negative = earlier) */
+  offset?: number;
+  /** free-form note (why this shot was picked) */
   note?: string;
 };
 
@@ -66,7 +70,10 @@ export type Narration = {
   /** engine/voice for this scene only (overrides project.narration) */
   engine?: 'elevenlabs' | 'chatterbox' | 'piper' | 'own';
   voice?: string;
+  model?: string;
   reference?: string;
+  settings?: Record<string, number | boolean>;
+  language?: string;
 };
 
 export type Anchor = {
@@ -74,6 +81,8 @@ export type Anchor = {
   at?: number;
   /** alternative to `at`: enters when the narration says this word (accent/case-insensitive) */
   onWord?: string;
+  /** seconds added to `onWord` (negative = earlier) */
+  offset?: number;
   /** duration in seconds (default: until the end of the scene) */
   duration?: number;
   /** sound effect fired on entry: whoosh, pop, click, riser, ding, swoosh-short */
@@ -86,12 +95,15 @@ export type ListItem = {text: string; at?: number; onWord?: string};
 
 export type Overlay = Anchor &
   (
-    | {type: 'title'; text: string; subtitle?: string; style?: 'opening' | 'chapter'; number?: number}
+    | {type: 'title'; text: string; subtitle?: string; style?: 'opening' | 'chapter'; kicker?: string; number?: number}
     | {type: 'infoText'; text: string; subtitle?: string; side?: 'left' | 'right'}
     | {type: 'highlight'; x: number; y: number; radius?: number; label?: string; dim?: number}
     | {type: 'list'; title?: string; items: ListItem[]; side?: 'left' | 'right'; check?: boolean}
+    /** a clip over the shots, whose sound goes on; from `start` to `end` of the clip, muted unless it has a `volume` */
+    | ({type: 'clip'} & Omit<Shot, 'onWord' | 'offset'>)
     | {type: 'image'; file: string; position?: 'full' | 'right' | 'left' | 'corner'; caption?: string}
     | {type: 'scene3d'; scene: string; props?: Record<string, unknown>; screen?: 'full' | 'window'}
+    | {type: 'animation'; name: string; props?: Record<string, unknown>; screen?: 'full' | 'window'; cues?: Record<string, string | number>}
     | {type: 'hook'; text: string}
     | {type: 'impactWord'; text: string; color?: string}
     | {type: 'effect'}
@@ -111,6 +123,8 @@ export type Scene = {
   captions?: Word[];
   overlays?: Overlay[];
   transition?: 'cut' | 'fade';
+  /** starts a chapter with this title (tools/export_captions.ts writes the chapter list) */
+  chapter?: string;
   /** script notes: questions and facts to confirm with the author (not shown in the video) */
   notes?: string;
 };
@@ -141,11 +155,19 @@ export type Project = {
     reference?: string;
     padBefore?: number;
     padAfter?: number;
+    /** ElevenLabs voice_settings, sent as they are */
+    settings?: Record<string, number | boolean>;
+    /** written form → spoken form; only the text sent to the voice changes, captions keep the written form */
+    pronunciation?: Record<string, string>;
     /** narration/speech language, ISO 639-1 code (default "en"); used by the narration and transcription tools */
     language?: string;
   };
   /** default volume of the clips' original sound (0 = muted) */
   originalAudio?: number;
+  /** how much of the clips' sound is left while the narration speaks (0..1, default 0.35) */
+  originalAudioUnderSpeech?: number;
+  /** loudness of the exported file (default -14 LUFS, true peak -1.5 dBTP) */
+  loudness?: {target?: number; truePeak?: number};
   music?: {
     file: string;
     volume?: number;

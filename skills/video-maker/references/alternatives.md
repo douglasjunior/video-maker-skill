@@ -19,7 +19,7 @@ The narration language is `narration.language` in project.json (default `"en"`);
 
 | | Option | When | Enable | What's lost |
 |---|---|---|---|---|
-| ★ | **ElevenLabs** | whenever there's a key and a plan (commercial: Starter+) | key in `.env`, `narration.engine = "elevenlabs"` | — (costs credits) |
+| ★ | **ElevenLabs** | whenever there's a key and a plan (commercial: Starter+) | key in the system vault (narration.md), `narration.engine = "elevenlabs"` | — (costs credits) |
 | 2 | **Chatterbox** Multilingual | no budget; wants to clone their own voice; has a GPU (or patience) | optional Python extra: Python 3.9+ and `pip install chatterbox-tts` (the user installs) + models ~3 GB (`--download`), `engine = "chatterbox"` | naturalness sometimes uneven; slow on CPU |
 | 3 | **Piper** | weak PC, no GPU, no HuggingFace, needs something fast and free | `--download` installs `sherpa-onnx-node` + `phonemizer` (npm, in the project) and the voice ~60 MB (GitHub), `engine = "piper"` | more robotic voice; word timing estimated (±0.15 s) |
 | 4 | **Own voice** | wants their real voice | records and runs `transcribe.ts --scene ID --audio FILE` | recording time |
@@ -32,8 +32,9 @@ The narration language is `narration.language` in project.json (default `"en"`);
 | ★ | Whisper **large-v3-turbo** via transformers.js | default | `--download` installs `@huggingface/transformers` (npm, ~450 MB with onnxruntime-node, in the project) + model 1.1 GB from HuggingFace (real word timestamps) |
 | 2 | Whisper **small** via transformers.js | weak CPU / in a hurry | `--model small` (250 MB) |
 | 3 | **sherpa-onnx** (Whisper turbo from GitHub) | network blocks HuggingFace | `--engine sherpa --download` (installs `sherpa-onnx-node` ~40 MB; model 565 MB; word timing ±0.2 s) |
+| 4 | **no model** | the words are already known (a script that was read, or the user types what is said), or nothing can be downloaded | `transcribe.ts … --text FILE`; with `--scene`, the text of the scene is used | timing estimated from the pauses: sentences are exact where there is a pause, words inside them ±0.2 s |
 
-`--engine auto` (default) uses transformers.js and falls back to sherpa if it fails.
+`--engine auto` (default) uses transformers.js and falls back to sherpa if it fails, or to the pauses when there is a text and no model.
 
 ## Person cutout (word behind the person, background swap)
 
@@ -82,7 +83,7 @@ Without an NVIDIA GPU (Mac, regular laptop) it's not worth it: stick with RVM.
 
 | | Option | When | Enable |
 |---|---|---|---|
-| ★ | MediaPipe Tasks, **heavy** | default | runs in a headless Chrome (Remotion's, or `--browser`/`VIDEO_MAKER_BROWSER`, or the system Chrome/Edge/Chromium) + models ~40 MB (`--download`) |
+| ★ | MediaPipe Tasks, **heavy** | default | runs in a headless Chrome (the render browser, or `--browser`/`VIDEO_MAKER_BROWSER`, or the system Chrome/Edge/Chromium) + models ~40 MB (`--download`) |
 | 2 | MediaPipe Tasks, **full/lite** | weak CPU | `--model full` (2× faster) or `lite` |
 
 ## 3D object in hand
@@ -97,14 +98,14 @@ Without an NVIDIA GPU (Mac, regular laptop) it's not worth it: stick with RVM.
 | Feature | ★ Recommended | Alternatives |
 |---|---|---|
 | WebGL (3D) | `angle` (GPU) | `--gl swangle` (CPU, always works, 2–3× slower) |
-| Render browser | Remotion's Chrome Headless Shell (`--prepare-browser --download`, ~100 MB) | `--browser` pointing to an installed Chrome/Chromium |
-| Memory | frame cache = 1/6 of RAM | `--cache-mb 512` on a PC with little RAM; `--fast` for a draft |
+| Render browser | Chrome Headless Shell (`--prepare-browser --download`, ~100 MB) | `--browser` pointing to an installed Chrome/Chromium |
+| Parallel tabs | up to 4 (more was slower in tests) | `--concurrency 2` on a PC with little RAM; `--fast` for a draft |
 
 ## Phone clips
 
 | Feature | ★ Recommended | Alternatives |
 |---|---|---|
-| HDR (HLG/PQ) | tone mapping with `zscale` (full ffmpeg) | record in SDR on the phone; convert without tone mapping (washed-out color — last resort) |
+| HDR (HLG/PQ) | automatic tone mapping, in any ffmpeg (BT.2408 reference white) | record in SDR on the phone (iPhone: Settings › Camera › Record Video › HDR off) |
 | Conversion | x264 `veryfast` CRF 19 | `--preset faster` (faster) or `--preset slow` (smaller files) |
 
 ## Shorts / Reels (9:16 reframing)
@@ -114,15 +115,27 @@ dependencies) → fixed `--center`. `generate_shorts.ts` picks the best availabl
 
 ## Fonts
 
-★ local Barlow (`public/fonts`, OFL — works offline) → any Google Font via `@remotion/google-fonts`
-(downloads at render time) → your own font in `public/fonts` with `@remotion/fonts`.
+★ local Barlow (`public/fonts`, OFL, works offline) → any other font with a license for it: `.woff2` files in `public/fonts`, loaded in
+`src/theme.ts` the same way.
 
-## Panel / Claude
+## Panel
 
-★ panel (`npx tsx panel/server.ts`) with Claude Code → no panel: Claude Code in the terminal + `npx remotion studio`
-in the browser (same result, without the built-in chat).
+★ panel (`node --import tsx panel/server.ts`) with you connected to its chat (`panel.md`) → no panel: requests in the conversation +
+`npx freemotion studio` in the browser (same result, without the chat next to the picture).
 
 ## Music and sound effects
 
 ★ the user's own music (YouTube Audio Library, Pixabay Music) → no music. Sound effects: ★ synthesized CC0
 library (`generate_sfx.ts`) → recorded CC0 sounds (freesound.org, CC0 filter) in `public/sfx/`.
+
+## Screen recording
+
+| | macOS 15+ | Windows | Linux |
+|---|---|---|---|
+| ★ | ScreenCaptureKit (needs Apple's command line tools, ~1–3 GB if missing) | ffmpeg 8.1+ | X11: ffmpeg · Wayland: `gpu-screen-recorder` or `wf-recorder` |
+| 2 | OBS 28+ with `--obs` | OBS with `--obs`: the way to get the computer's sound | OBS with `--obs` |
+| 3 | the user records with the system's recorder and puts the file in `raw/` | same | same |
+
+## Publishing on YouTube
+
+★ `publish_youtube.ts` with youtubeuploader (Apache-2.0, ~11 MB; one-time setup of a Google Cloud project) → the user uploads in Studio with the texts from `publish/`.

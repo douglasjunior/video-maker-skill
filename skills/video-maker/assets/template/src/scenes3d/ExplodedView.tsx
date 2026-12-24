@@ -1,6 +1,7 @@
 // Exploded view: layers move apart (spring) while the assembly spins slowly.
 import React from 'react';
-import {interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {interpolate, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {spring} from '../spring';
 import {BaseScene} from './util';
 
 export type Props = {spread?: number; start?: number};

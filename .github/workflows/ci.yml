@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: skills/video-maker/assets/template/package-lock.json
+      - name: Install ffmpeg
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -q && sudo apt-get install -yq ffmpeg ;;
+            Windows) choco install ffmpeg-full -y --no-progress ;;
+            macOS) brew install ffmpeg ;;
+          esac
+          ffmpeg -version | head -1
+      - name: Unit tests
+        run: |
+          cd skills/video-maker/assets/template
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          node --import tsx --test ../../../../tests/unit/*.test.ts
+      - name: From nothing to a checked video
+        env:
+          GL: swangle
+        run: node tests/e2e.mjs "$RUNNER_TEMP/e2e"
+      - name: Keep what was made
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/e2e/*/output/*.mp4
+            ${{ runner.temp }}/e2e/*/output/check/*.jpg
+            ${{ runner.temp }}/e2e/*/thumbnails/*.png
+          if-no-files-found: ignore
+          retention-days: 7

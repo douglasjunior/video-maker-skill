@@ -1,47 +1,106 @@
-# Narration: ElevenLabs × Chatterbox × own voice
+# Narration: choosing, preparing and approving the voice
 
-The choice is the user's. Recommended: **ElevenLabs**; alternatives: Chatterbox → Piper → own voice
-(see also `alternatives.md`). Ask once at the start of the video (and save it in `project.json → narration.engine`).
-You can mix: the project engine applies to all scenes and a scene can have its own (`narration.engine` inside the scene).
+The choice is the user's. Recommended: **ElevenLabs** (paid, the most natural); free: Chatterbox → Piper; or their own recording
+(`alternatives.md`). Save it in `project.json → narration.engine`; a scene can have its own.
+Index: [Compare](#compare) · [ElevenLabs](#elevenlabs) · [Cloning](#the-users-own-voice-cloned) · [Approving](#approving-the-voice) · [When it sounds wrong](#when-it-sounds-wrong) · [Chatterbox](#chatterbox-multilingual--setup) · [Piper](#piper--lightweight-alternative) · [Own voice](#own-voice)
 
-## Language
+`narration.language` (ISO 639-1, default `"en"`) is the language of the narration and of recorded speech: it drives the voices, the
+transcription and the filler-word lists.
 
-`project.json → narration.language` (ISO 639-1 code, default `"en"`) is the language of the narration and of
-recorded speech. Set it at project start to the video's language (e.g. `"pt"` for Brazilian Portuguese, `"es"`).
-It is the default for `--language` in `generate_narration.ts`, `transcribe.ts` and `cut_speech.ts`
-(the flag overrides it for one run). It drives Chatterbox's `language_id`, the Piper default voice,
-Whisper's transcription language and the filler-word lists. ElevenLabs multilingual models speak any
-supported language from the text itself — just pick a voice that suits the language.
+## Compare
 
 | | ElevenLabs | Chatterbox Multilingual | Own voice |
 |---|---|---|---|
-| Naturalness | the best; continuous intonation across scenes | very good; sometimes an odd accent/emphasis — listen before exporting | it's you |
-| Cost | credits per character (see below) | free (runs on your PC) | free |
+| Naturalness | the best | very good; sometimes an odd accent or emphasis | it's you |
+| Cost | credits per character | free (runs on the computer) | free |
 | Speed | seconds per scene | NVIDIA GPU: ~real time; Apple Silicon: 1–2× the duration; CPU: 3–6× | the time to record |
-| Internet | yes | only the 1st time (downloads ~3 GB of models from HuggingFace) | no |
-| Voice cloning | Voice Library / clone (paid plans) | yes, with 10–20 s of reference (`narration.reference`) | — |
-| Word timing (captions) | exact (per-character alignment from the API) | via transcription (local Whisper) aligned to the script | via transcription aligned to the script |
-| License | Free: **no commercial use** and requires crediting "elevenlabs.io" in the title; Starter and up: commercial use | MIT (commercial ok). All audio carries an inaudible watermark (Perth) | yours |
+| Internet | yes | only the 1st time (~3 GB of models) | no |
+| Cloning | yes (paid plans) | yes, 10–20 s of reference | — |
+| Word timing | exact, from the API | local Whisper, aligned to the script | local Whisper, aligned to the script |
+| License | the free plan has **no commercial use**; Starter and up do | MIT; inaudible watermark in the audio | yours |
 
-Monetized YouTube channel = commercial use → ElevenLabs only from the Starter plan up.
-Approximate prices (check elevenlabs.io/pricing): Free 10k credits/month; Starter ~US$ 5/month, 30k;
-Creator ~US$ 22/month, 100k. Model `eleven_multilingual_v2`: 1 credit per character; `eleven_flash_v2_5`:
-0.5 (faster and cheaper, a bit less expressive). A 10 min video has ~9k characters of narration.
+A monetized channel is commercial use.
 
-## ElevenLabs — setup
+## ElevenLabs
 
-1. Create the key at elevenlabs.io → Settings → API Keys ("Text to Speech" permission).
-2. In the project folder: copy `.env.example` to `.env` and paste `ELEVENLABS_API_KEY=...`. The `.env` is in
-   `.gitignore`. **Never show, copy or read aloud the contents of .env.**
-3. Choose the voice: at elevenlabs.io → Voices (or Voice Library, filtered by the video's language) copy the
-   **voice_id** and save it in `project.json → narration.voice` (or `ELEVENLABS_VOICE` in .env).
-4. `npx tsx tools/generate_narration.ts --estimate` → `npx tsx tools/generate_narration.ts`.
+**Plans** (check elevenlabs.io/pricing, they change): Free 10k credits/month; Starter US$ 6, 30k; Creator US$ 22, 121k; Pro US$ 99, 600k.
+A 10-minute video has ~9k characters, and count on **two to three times** that with samples, second takes and corrections.
 
-Technical details: endpoint `POST /v1/text-to-speech/{voice}/with-timestamps` (MP3 44.1 kHz/128k),
-`previous_text`/`next_text` with the text of neighboring scenes (intonation continues across scenes), per-character
-alignment converted to per-word timing. Errors: 401 invalid key (stops everything), 429 rate limit (waits and retries,
-up to 5×), 400/422 invalid request (shows the reason), 404 voice doesn't exist.
-Fine-tuning in `narration.settings` (= `voice_settings`): `{"stability": 0.45, "similarity_boost": 0.8, "style": 0.15, "speed": 1.0}`.
+| Model | Credits per character | Use |
+|---|---|---|
+| `eleven_v4` (default) | 1 | the most natural; 90+ languages |
+| `eleven_v3` | 1 | expressive, up to 5k characters per request |
+| `eleven_multilingual_v2` | 1 | stable, older; accepts neighboring text as context |
+| `eleven_v4_turbo`, `eleven_flash_v2_5` | 0.5 | drafts, long and cheap texts |
+
+### The key
+
+The user creates it at elevenlabs.io → Settings → API Keys with **only the "Text to Speech" permission** and a credit limit, and
+saves it in the system vault **in their own terminal**. It never goes through the chat. Each command asks for the key without showing it:
+
+macOS:
+```bash
+security add-generic-password -a "$USER" -s elevenlabs-api -w
+```
+Linux (package `libsecret-tools`):
+```bash
+secret-tool store --label="ElevenLabs API" service elevenlabs-api
+```
+Windows, in PowerShell (a window opens; the key goes in the password field; the file is encrypted for this Windows user):
+```powershell
+mkdir -Force "$env:LOCALAPPDATA\video-maker" | Out-Null; Get-Credential -UserName elevenlabs -Message "Paste the API key as the password" | Export-Clixml "$env:LOCALAPPDATA\video-maker\elevenlabs-api.xml"
+```
+
+Also accepted: `ELEVENLABS_API_KEY` in the environment or in the project's `.env` (never read or show that file).
+Use the API through `generate_narration.ts`, not a connector or the site: it gives the timing of each word, reuses what
+didn't change and records the real cost.
+
+### Generating
+
+`narration.voice` is the **voice_id** (elevenlabs.io → Voices). Then `--estimate`, one sample, and the rest.
+`narration.settings` is sent as it is. With v4: `stability`, `similarity_boost` and, for professional clones, `clone_strength`
+(0 to 1; higher = closer to the recordings). Older models also take `style` and `speed`.
+Errors: 401 invalid key or permission (stops); 429 waits and tries again; 400/422 shows the reason; 404 the voice doesn't exist.
+
+### The user's own voice, cloned
+
+Only a voice they own or have written permission to use. They do the recording, the verification and the consent.
+
+| | Instant | Professional |
+|---|---|---|
+| Material | 1–2 min of clean speech | 30 min at least; 1–3 h is better |
+| Plan | Starter | Creator |
+| Ready | right away | 3–6 h of training, after a voice verification |
+| Result | recognizable; good to start and for a pilot | clearly closer, less metallic |
+
+What makes the clone good: a single microphone and room, no music, no other people, constant volume (−23 to −18 LUFS), and speech **like
+the one wanted**: narrating, not reading stiffly and not in a call. Old videos of the user work if the voice is alone: cut out music,
+effects and other voices first (`transcribe.ts` helps to find the parts). One extracted hour is worth more than three doubtful ones.
+Details: elevenlabs.io/docs/eleven-creative/voices/voice-cloning.
+
+## Approving the voice
+
+1. Take **one real scene**, with a hard name and a number in it.
+2. Generate 2 or 3 settings (for example stability 0.5, 0.75 and 0.9): change `settings` in that scene and run the tool again. Each run is a
+   new take, and none is lost. Send the audio with short names: A, B, C. The user chooses by ear; parameters say nothing to them.
+3. `--pick N` brings the winner back with its settings. Write them in `narration.settings` and in `LOG.md`. Don't change it in the middle of the video.
+4. Generate the rest; `--takes 2` for the opening and for emotional lines, then `--pick`.
+   A long video takes minutes: run it in the background. If it stops halfway, run it again; what was generated is kept.
+5. **Listen before assembling.** Send all the audio in one go and ask for times of what bothers. Only wrong scenes are generated again.
+
+## When it sounds wrong
+
+| What they hear | What to do |
+|---|---|
+| metallic, "underwater" | block too long: split the scene (≤ 350 characters). Still there: another take, then other settings |
+| robotic, flat | the text is too written. Rewrite in their words, vary the length of the sentences. Then lower `stability` |
+| wrong name or acronym | `narration.pronunciation: {"SQLite": "S Q Lite"}`: only what the voice reads changes. Test 3 spellings in one go |
+| wrong stress | write the syllable the way it sounds, or replace the word |
+| changes between scenes | same settings in all; generate the odd one again. Loudness is leveled by the mix |
+| first word cut | the cut is at the start of the phrase; it must be in the pause before (`padBefore`) |
+| rushed | punctuation, `padAfter`, a shorter sentence. Don't stretch the audio |
+
+Fix by the **sentence**, never by gluing pieces of different takes in the middle of one: the seam is audible.
 
 ## Chatterbox Multilingual — setup
 
@@ -83,10 +142,10 @@ the voice's MODEL_CARD before commercial use.
 
 1. Record each scene (or the whole script in separate files per scene) in a quiet place, phone at
    ~20 cm, airplane mode. Read the scene's text (`timeline.ts` shows the order).
-2. `npx tsx tools/transcribe.ts --scene <id> --audio "<file>"` (1st time: Whisper model ≈1.1 GB + the
-   `@huggingface/transformers` package, only with authorization → `--download`) — normalizes the volume (-16 LUFS),
-   transcribes with word timing (in `narration.language`, or `--language`) and aligns to the script text (captions use the script's spelling).
-   If the scene had no text, the text comes from the transcription.
+2. `node --import tsx tools/transcribe.ts --scene <id> --audio "<file>"` — normalizes the volume (-16 LUFS) and finds when each word
+   of the scene's text is said. Without a model, from the pauses, which is enough when the script was read as written. With Whisper (`--download`,
+   ≈1.1 GB + the `@huggingface/transformers` package, only with authorization) it is exact, also when they improvised.
+   If the scene has no text, it comes from Whisper, or from `--text`.
 3. The scene gets `engine: "own"` and `generate_narration.ts` leaves it alone.
 
 ## Switching engines later

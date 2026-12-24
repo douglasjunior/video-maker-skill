@@ -149,7 +149,8 @@ function main() {
     // 2) vertical: sideways image + rotation in the metadata (the way the iPhone records)
     ff('-f', 'lavfi', '-i', 'testsrc=s=1920x1080:r=30:d=12',
       '-f', 'lavfi', '-i', 'sine=f=220:d=12:sample_rate=48000',
-      '-vf', "drawtext=text='UP':x=w-tw-60:y=(h-th)/2:fontsize=120:fontcolor=white:box=1:boxcolor=black,format=yuv420p",
+      // white block at the top once the rotation is applied (no drawtext: Homebrew's ffmpeg does not have it)
+      '-vf', 'drawbox=x=iw-160:y=ih/2-120:w=120:h=240:color=white:t=fill,format=yuv420p',
       '-c:v', 'libx265', '-preset', 'ultrafast', '-crf', '26', '-tag:v', 'hvc1', '-c:a', 'aac', '-shortest',
       '-metadata', 'creation_time=2026-11-10T10:05:00Z', path.join(tmp, 'sideways.mov'));
     ff('-display_rotation:v:0', '90', '-i', path.join(tmp, 'sideways.mov'), '-c', 'copy', '-tag:v', 'hvc1',
@@ -157,18 +158,11 @@ function main() {
     console.log('ok IMG_0002.MOV (vertical via rotation metadata)');
 
     // 3) HDR HLG 10-bit
-    try {
-      ff('-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=8',
-        '-vf', 'zscale=tin=bt709:t=arib-std-b67:pin=bt709:p=bt2020:min=bt709:m=bt2020nc:r=tv,format=yuv420p10le',
-        '-c:v', 'libx265', '-preset', 'ultrafast', '-crf', '24', '-tag:v', 'hvc1',
-        '-x265-params', 'colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc',
-        '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc',
-        '-metadata', 'creation_time=2026-11-10T10:10:00Z', path.join(d, 'IMG_0003.MOV'));
-      console.log('ok IMG_0003.MOV (HDR HLG)');
-    } catch (e) {
-      const lines = String(e.message || '').trim().split('\n');
-      console.log(`– HDR skipped (ffmpeg without zscale?): ${lines[lines.length - 1] || ''}`);
-    }
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=8',
+      '-vf', 'scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv',
+      '-c:v', 'libx265', '-preset', 'ultrafast', '-crf', '24', '-tag:v', 'hvc1',
+      '-metadata', 'creation_time=2026-11-10T10:10:00Z', path.join(d, 'IMG_0003.MOV'));
+    console.log('ok IMG_0003.MOV (HDR HLG)');
 
     // 4) talking-head video
     if (!a['person-video']) {

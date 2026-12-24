@@ -42,7 +42,7 @@
 
   if (!token) {
     document.body.textContent = '';
-    const p = el('p', 'no-token', 'Open the panel through the address shown in the terminal (npx tsx panel/server.ts) — it carries the access key.');
+    const p = el('p', 'no-token', 'Open the panel through the address shown in the terminal (node --import tsx panel/server.ts) — it carries the access key.');
     document.body.appendChild(p);
     return;
   }
@@ -78,7 +78,6 @@
   const text = $('text');
   const moment = $('moment');
   let lastEvent = 0;
-  let busy = false;
   let stepGroup = null;
 
   function scrollDown() {
@@ -95,45 +94,42 @@
       scrollDown();
       return;
     }
-    if (ev.type === 'partial') {
-      if (!stepGroup) {
-        stepGroup = el('ul', 'steps');
-        conversation.appendChild(stepGroup);
-      }
-      stepGroup.appendChild(el('li', 'partial', ev.text));
-      scrollDown();
-      return;
-    }
     stepGroup = null;
     const box = el('div', `msg msg-${ev.type}`);
     if (ev.type === 'user' && ev.moment) box.appendChild(el('span', 'msg-moment', `at ${ev.moment}`));
     box.appendChild(el('div', 'msg-text', ev.text));
-    if (ev.type === 'reply' && (ev.cost !== undefined && ev.cost !== null)) {
-      const cost = Number(ev.cost).toLocaleString('en-US', {minimumFractionDigits: 3, maximumFractionDigits: 3});
-      box.appendChild(el('div', 'msg-cost', `US$ ${cost} · ${ev.seconds || 0} s`));
-    }
     conversation.appendChild(box);
     scrollDown();
     if (ev.type === 'reply' || ev.type === 'system') loadScenes();
   }
 
-  function setBusy(v) {
-    busy = v;
-    $('btSend').disabled = v;
-    $('btStop').disabled = !v;
-    $('btUndo').disabled = v;
-    $('btNew').disabled = v;
-    document.body.classList.toggle('busy', v);
+  const CONNECT = 'Connect to the video panel';
+  const minutes = (since) => Math.floor((Date.now() - since) / 60000);
+
+  function showAgent({status, stop, agent, started, heard, pending}) {
+    const working = status === 'working';
+    let line = `${agent} is listening`;
+    if (working) {
+      line = stop ? `${agent} was asked to stop` : `${agent} is working${minutes(started) ? ` · ${minutes(started)} min` : ''}`;
+      if (minutes(heard) >= 5) line += `. No news for ${minutes(heard)} min: look at its window, it may be waiting for you`;
+    } else if (status === 'away') {
+      line = `${pending ? 'Your request is saved, but no' : 'No'} agent is listening. Say to your agent: "${CONNECT}"`;
+    }
+    $('agent').dataset.status = status;
+    if ($('agentText').textContent !== line) $('agentText').textContent = line;
+    $('btStop').disabled = stop || !(working || pending);
+    $('btUndo').disabled = working && !stop;
+    document.body.classList.toggle('busy', working);
   }
 
   async function pullEvents() {
     try {
       const r = await api(`/api/events?since=${lastEvent}`);
-      r.events.forEach((ev) => {
+      r.events.filter((ev) => ev.n >= lastEvent).forEach((ev) => {
         addEvent(ev);
         lastEvent = ev.n + 1;
       });
-      setBusy(r.busy);
+      showAgent(r.chat);
     } catch (e) {
       /* server closed: try again */
     }
@@ -141,15 +137,15 @@
 
   async function send() {
     const t = text.value.trim();
-    if (!t || busy) return;
+    if (!t) return;
     const m = moment.value.trim();
+    text.value = '';
     try {
-      setBusy(true);
       await api('/api/request', {text: t, moment: m || null});
-      text.value = '';
+      moment.value = '';
       pullEvents();
     } catch (e) {
-      setBusy(false);
+      text.value = t;
       addEvent({type: 'error', text: e.message});
     }
   }
@@ -165,15 +161,6 @@
     }
   });
   $('btStop').addEventListener('click', () => api('/api/stop', {}).catch(() => {}));
-  $('btNew').addEventListener('click', async () => {
-    try {
-      await api('/api/new-conversation', {});
-      pullEvents();
-    } catch (e) {
-      addEvent({type: 'error', text: e.message});
-    }
-  });
-
   const SUGGESTIONS = [
     'Build the first cut',
     'Make it more dynamic',
@@ -335,7 +322,7 @@
         ln.href = s.studio;
         ln.hidden = false;
       } else if (!s.studio) {
-        $('stageNotice').textContent = 'Studio is off (--no-studio). Run: npx remotion studio';
+        $('stageNotice').textContent = 'Studio is off (--no-studio). Run: npm run studio';
       }
       $('btUndo').title = s.undo ? `Restores to before the last request (${s.undo} saved)` : 'Nothing to undo';
       const r = s.render;

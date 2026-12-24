@@ -1,6 +1,7 @@
 import React from 'react';
-import {AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
-import {useVisual} from '../context';
+import {AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {spring} from '../spring';
+import {aboveCaptions, useVisual} from '../context';
 import {colors, font} from '../theme';
 
 /** Smooth exit over the last frames of an overlay. */
@@ -29,27 +30,31 @@ export const MarkedText: React.FC<{text: string; color: string}> = ({text, color
 
 // ---------------------------------------------------------------- Title
 
-export const Title: React.FC<{text: string; subtitle?: string; style?: 'opening' | 'chapter'; number?: number; frames: number}> = ({
+export const Title: React.FC<{text: string; subtitle?: string; style?: 'opening' | 'chapter'; kicker?: string; number?: number; frames: number}> = ({
   text,
   subtitle,
   style = 'opening',
+  kicker,
   number,
   frames,
 }) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const {k, accent, vertical} = useVisual();
+  const visual = useVisual();
+  const {k, accent, vertical} = visual;
   const out = useExitFade(frames, 10);
   const e = spring({frame, fps, config: {damping: 200}, durationInFrames: 18});
   const bar = spring({frame: frame - 8, fps, config: {damping: 200}, durationInFrames: 16});
 
+  const tag = kicker ?? number;
   if (style === 'chapter') {
     return (
-      <AbsoluteFill style={{justifyContent: 'flex-end', padding: `${(vertical ? 620 : 210) * k}px ${90 * k}px`, opacity: out}}>
+      <AbsoluteFill style={{justifyContent: 'flex-end', padding: `${aboveCaptions(visual) * k}px ${90 * k}px`, opacity: out}}>
         <div style={{transform: `translateX(${(1 - e) * -120 * k}px)`, opacity: e}}>
-          <div style={{display: 'flex', alignItems: 'stretch', gap: 0}}>
+          {tag !== undefined ? (
             <div
               style={{
+                width: 'fit-content',
                 background: accent,
                 color: colors.graphite,
                 fontFamily: font.title,
@@ -57,11 +62,12 @@ export const Title: React.FC<{text: string; subtitle?: string; style?: 'opening'
                 fontSize: 40 * k,
                 padding: `${6 * k}px ${18 * k}px`,
                 letterSpacing: 3 * k,
+                textTransform: 'uppercase',
               }}
             >
-              {number !== undefined ? `STEP ${number}` : 'STEP'}
+              {tag}
             </div>
-          </div>
+          ) : null}
           <div
             style={{
               marginTop: 10 * k,
@@ -125,7 +131,8 @@ export const Title: React.FC<{text: string; subtitle?: string; style?: 'opening'
 export const InfoText: React.FC<{text: string; subtitle?: string; side?: 'left' | 'right'; frames: number}> = ({text, subtitle, side = 'left', frames}) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const {k, accent, vertical} = useVisual();
+  const visual = useVisual();
+  const {k, accent} = visual;
   const e = spring({frame, fps, config: {damping: 18, stiffness: 160}});
   const out = useExitFade(frames);
   const dir = side === 'left' ? -1 : 1;
@@ -134,7 +141,7 @@ export const InfoText: React.FC<{text: string; subtitle?: string; side?: 'left' 
       style={{
         justifyContent: 'flex-end',
         alignItems: side === 'left' ? 'flex-start' : 'flex-end',
-        padding: `${(vertical ? 620 : 210) * k}px ${80 * k}px`,
+        padding: `${aboveCaptions(visual) * k}px ${80 * k}px`,
       }}
     >
       <div style={{display: 'flex', opacity: out, transform: `translateX(${(1 - e) * dir * 80 * k}px)`}}>

@@ -1,96 +1,47 @@
-# Video Maker — README
+# Video Maker: setup guide
 
-A Claude Code skill that becomes your video editor: you record, it assembles the cut, writes the script,
-generates the narration and applies captions, highlights, 3D, music and Shorts. You review in a browser panel.
+The agent does the work; this page is for you, the person who owns the video.
 
 ## 1. Install (once)
 
-**Programs** (Claude checks everything with `check_environment.mjs` and shows the missing command):
-
 | | Windows 10/11 | macOS | Linux (Ubuntu/Debian) |
 |---|---|---|---|
-| Node.js 20+ | `winget install OpenJS.NodeJS.LTS` | `brew install node` | `sudo apt install nodejs npm` (or the LTS from nodejs.org) |
-| ffmpeg (with zscale) | `winget install Gyan.FFmpeg` | `brew install ffmpeg` | `sudo apt install ffmpeg` |
-| Claude Code | `npm install -g @anthropic-ai/claude-code` | same | same |
+| Node.js 20.19+ (22.12+ to use OBS) | `winget install OpenJS.NodeJS.LTS` | `brew install node` | the LTS from nodejs.org |
+| ffmpeg 6+ (8.1+ to record windows on Windows) | `winget install Gyan.FFmpeg` | `brew install ffmpeg` | `sudo apt install ffmpeg` |
+| A coding agent | one that runs commands and reads images: Claude Code, Codex, OpenCode… | same | same |
 
-That's all — no Python needed. The tools run with Node (`npx tsx tools/<name>.ts`), and the heavier optional parts
-are installed **inside the project folder, on demand, only after you say yes**: `@huggingface/transformers`
-(transcription with a local Whisper: own voice and talking-head video), `sherpa-onnx-node` + `phonemizer` (Piper
-voice) and `onnxruntime-node` (person cutout).
-Body tracking, the selfie cutout and Shorts that follow the face use MediaPipe in a headless Chrome (Remotion's,
-or the Chrome/Edge/Chromium you already have).
+The skill: `npx skills add douglasjunior/video-maker-skill -g` (it asks for which agents), or copy this folder to the skills folder of yours, for example
+`~/.claude/skills/video-maker/` (Windows: `%USERPROFILE%\.claude\skills\video-maker\`). Restart the agent and ask: "check if my environment is ready to edit video".
 
-Optional Python 3.9+ only for two extras: **Chatterbox** (free local voice: `pip install chatterbox-tts`, on
-Windows `py -m pip install chatterbox-tts` — see docs/narration.md) and **VideoMaMa**, the highest-quality person
-cutout (NVIDIA GPU, ≈10 GB, **non-commercial use only**) — installation in docs/alternatives.md; without it, the
-cutout uses RobustVideoMatting.
+Everything else is installed inside each video's folder, and **only after you say yes** to the size and the source: project dependencies (≈200 MB), the render
+browser (≈100 MB), and AI models when a feature needs them for the first time (`references/alternatives.md` lists them all).
 
-**The skill** — pick one:
-- **With the skills CLI** (recommended): `npx skills add douglasjunior/video-maker-skill -g -a claude-code`
-- **Manual**: copy the `skills/video-maker/` folder of the repository into
-  - Windows: `%USERPROFILE%\.claude\skills\video-maker\`
-  - macOS/Linux: `~/.claude/skills/video-maker/`
-  (the folder must contain `SKILL.md` directly inside it). Restart Claude Code.
+## 2. The first video
 
-Check: open Claude Code and ask "check if my environment is ready to edit video".
+1. Open your agent in any folder and say what you have: "edit this video of the trip, it is in Downloads", "make a video comparing these two apps, you record the
+   screen", "cut three Shorts out of this file".
+2. Answer up to three questions: what it is about, length and destination, and the voice.
+3. Read the script and correct it. It is the cheapest moment to change your mind, and the only one who knows if a fact is true is you.
+4. Choose the voice from samples. Only then is the whole narration generated.
+5. Watch the draft in the **panel**, in your browser: the Studio on the left; **Requests**, **Scenes** and **Clips** on the right. Write what you want to change
+   ("shorter scene 3, highlight the button"): the agent of your conversation answers there. **Undo** goes back to before the last request.
+6. Export, watch it whole, and only then think about publishing.
 
-## 2. First video, step by step
+Later: open the agent in the video's folder and say "connect to the video panel". The line at the top of **Requests** shows whether it is listening.
 
-1. Open the terminal in any folder and run `claude`.
-2. Say: **"I want to edit a new video of my UPS build. The clips are in D:\Phone\UPS"**.
-3. Claude asks for your authorization to install the project dependencies (≈300 MB, only in its folder) and
-   Remotion's render browser (≈100 MB). **It never installs or downloads anything without asking** — the same goes
-   for the AI models and optional packages (Whisper ≈1.1 GB + a ≈450 MB package, Chatterbox 3 GB, MediaPipe 40 MB,
-   cutout 15 MB + onnxruntime-node), requested only when the feature is used for the first time.
-   Then it creates the project (e.g. `D:\Videos\Homemade UPS`), copies the clips to `raw/`, converts them
-   (may take a few minutes: ~1–2 min per 10 min of footage) and "watches" everything through contact sheets.
-4. It asks up to 3 questions: what the video is about, desired length and **which narration** — ElevenLabs, Chatterbox
-   (local, free), your own voice or talking-head video.
-5. It builds the first cut and the script. Read the script and correct anything wrong (values, parts).
-6. Narration generated → it opens the **panel** in the browser:
-   - on the left the Remotion Studio (play, timeline with one track per scene);
-   - on the right **Requests** (write what you want to change; the "At moment" field says where you are in the video;
-     Ctrl+Enter sends), **Scenes** (click to reference the scene) and **Clips** (click the thumbnail to reference the segment);
-   - **Undo** goes back to before the last request; **Export draft** (fast, half resolution) and
-     **Export video** (final, in `output/`).
-7. Ask for tweaks ("make scene 3 shorter and highlight the battery") until it's good. Export.
+## 3. ElevenLabs (recommended, paid)
 
-Open the panel again later: in the project folder, `npx tsx panel/server.ts` (same command on Windows, macOS and Linux).
+1. Account at elevenlabs.io. **A monetized channel is commercial use: Starter plan or above.** To clone your own voice with the best quality, Creator.
+2. Settings → API Keys → new key with only the *Text to Speech* permission, and a credit limit.
+3. Save it in your system's vault with the command in `references/narration.md`. Never paste it in the chat.
+4. Give the agent the **voice_id** (Voices → … → Copy voice ID). It shows the cost before generating.
 
-## 3. Set up ElevenLabs
+Free options: Chatterbox (on your computer, ~3 GB), Piper (light, more robotic), or your own recording.
 
-1. Create an account at elevenlabs.io. **Monetized channel = commercial use = Starter plan or above**
-   (Free doesn't allow commercial use and requires crediting "elevenlabs.io" in the title).
-2. Settings → API Keys → create a key with Text to Speech permission.
-3. In the project folder, copy `.env.example` to `.env` and paste: `ELEVENLABS_API_KEY=your_key`.
-   The `.env` never goes to the chat or to git.
-4. Choose the voice (Voices / Voice Library, filter by the video's language) and give the **voice_id** to Claude
-   ("use voice <id>") — it saves it in the project.
-5. Before generating, it shows how many credits it will spend (`generate_narration.ts --estimate`).
+## 4. Good to know
 
-Narration language: set `narration.language` in `project.json` (ISO 639-1 code, default `"en"`; e.g. `"pt"` for
-Brazilian Portuguese) — or just tell Claude which language the video is in.
-
-Prefer free? Say "use Chatterbox" (runs on your PC; the 1st time downloads ~3 GB; fast with an NVIDIA GPU,
-on CPU it takes a few minutes per minute of speech). You can mix: each scene can have its own engine.
-
-## 4. The 3D render came out black (or gave a WebGL error)
-
-Happens on machines without a dedicated graphics card or with an old driver. Use the software renderer:
-```
-npx tsx tools/render.ts --gl swangle
-```
-It's 2–3× slower, but always works. If the error is "couldn't download Chrome" (corporate network),
-point to the installed Chrome: `--browser "C:\Program Files\Google\Chrome\Application\chrome.exe"`
-(or the `VIDEO_MAKER_BROWSER` variable).
-
-## 5. Good to know
-
-- The originals in `raw/` are never modified.
-- **Remotion license**: free for individuals and companies of up to 3 people; above that you need the
-  Company License (remotion.pro).
-- **Panel security**: it only accepts connections from your own computer and uses a per-session key.
-  The Remotion Studio (port 3000), however, accepts connections from the local network and has no option to change that:
-  on a public network (café, coworking), **don't** click "Allow" when Windows/macOS asks about Node in the firewall.
-- Music: use royalty-free tracks (YouTube Studio Audio Library, Pixabay Music). The included sound effects
-  are synthesized and CC0.
+- The originals in `raw/` are never modified. Nothing is published without your yes.
+- The panel only accepts connections from your own computer, with a key per session, and so does the Studio.
+- 3D came out black? `node --import tsx tools/render.ts --gl swangle` (slower, always works). No access to the browser download? `--browser` with your Chrome.
+- VideoMaMa (best cutout) is for **non-commercial** use; the default for the others is RobustVideoMatting.
+- Music: only with a license for where you publish. The included sound effects are CC0.

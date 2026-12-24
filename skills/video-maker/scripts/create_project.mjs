@@ -10,8 +10,8 @@ import { parseArgs } from 'node:util';
 
 const HELP = `Creates a new video project from the video-maker skill template.
 
-Copies the template project (Remotion + tools + panel) and the guides (docs/).
-Dependencies (npm ci: ~300 MB inside the project folder, nothing global) are only installed with --install,
+Copies the template project (Free Motion + tools + panel) and the guides (docs/).
+Dependencies (npm ci: ~200 MB inside the project folder, nothing global) are only installed with --install,
 after the user authorizes it.
 
 Usage:
@@ -30,7 +30,7 @@ options:
   --4k               3840×2160 (much slower render)
   --language LANGUAGE  narration/caption language, ISO 639-1 code (e.g. "en", "pt", "es").
                      Saved in project.json → narration.language (default "en")
-  --install          runs npm ci (≈300 MB in the project's node_modules/) — only after the user authorizes it`;
+  --install          runs npm ci (≈200 MB in the project's node_modules/) — only after the user authorizes it`;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.dirname(HERE);
@@ -126,7 +126,7 @@ function main() {
   fs.mkdirSync(path.join(destination, 'tools'), { recursive: true });
   fs.copyFileSync(path.join(HERE, 'check_environment.mjs'), path.join(destination, 'tools', 'check_environment.mjs'));
   for (const folder of ['raw', 'analysis', 'output', 'public/clips', 'public/narration', 'public/music', 'public/images',
-    'public/models3d', 'public/cutouts', 'public/timelapse']) {
+    'public/models3d', 'public/cutouts', 'public/timelapse', 'shorts', 'translations', 'thumbnails', 'publish']) {
     fs.mkdirSync(path.join(destination, folder), { recursive: true });
   }
 
@@ -145,7 +145,7 @@ function main() {
 
   if (!a.install) {
     console.log("\nDependencies NOT installed (authorization missing). With the user's OK, run in the project folder:");
-    console.log('  npm ci            (≈300 MB in node_modules/, only in this folder)');
+    console.log('  npm ci            (≈200 MB in node_modules/, only in this folder)');
   } else {
     const win = process.platform === 'win32';
     const npm = which(win ? 'npm.cmd' : 'npm') || which('npm');
@@ -164,9 +164,9 @@ function main() {
   }
   console.log('\nNext steps:');
   if (!a.install) console.log('  0. Install the project dependencies (npm ci), with the user\'s authorization');
-  console.log(`  1. Copy the videos from the phone to: ${path.join(destination, 'raw')}`);
-  console.log('  2. npx tsx tools/prepare_clips.ts && npx tsx tools/analyze_clips.ts');
-  console.log('  3. npx tsx panel/server.ts   (opens the panel in the browser)');
+  console.log(`  1. Copy the footage to ${path.join(destination, 'raw')}, or record the screen: node --import tsx tools/record_screen.ts --help`);
+  console.log('  2. node --import tsx tools/prepare_clips.ts && node --import tsx tools/analyze_clips.ts');
+  console.log('  3. node --import tsx panel/server.ts   (opens the panel in the browser)');
   console.log(JSON.stringify({ project: destination }));
   return 0;
 }

@@ -2,7 +2,7 @@
  * Shared MediaPipe Tasks runner (pose, hands, face detection, selfie segmentation) inside headless Chromium.
  *
  * Why a browser: @mediapipe/tasks-vision is the official MediaPipe build for JavaScript (WebAssembly) and needs
- * a web page; playwright-core drives a Chrome that is already on the machine (Remotion's Chrome Headless Shell
+ * a web page; playwright-core drives a Chrome that is already on the machine (the render browser
  * or the system Chrome/Edge/Chromium). Nothing is fetched from the network by the page: the wasm files and the
  * models are served from disk through `page.route`.
  *
@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
-import {PendingDownload, WINDOWS, findExecutable, npxExe, projectRoot, run} from './common';
+import {WINDOWS, findExecutable, headlessShell, headlessShellPending, installHeadlessShell, projectRoot} from './common';
 
 export type VisionTask = 'pose' | 'hands' | 'face' | 'segmenter';
 
@@ -50,41 +50,12 @@ export type VisionResult = {
 
 // ------------------------------------------------------------------ browser discovery
 
-const BROWSER_HINT =
-  'Or pass --browser PATH (Chrome, Edge or Chromium) or set VIDEO_MAKER_BROWSER.';
-
 function isFile(p: string): boolean {
   try {
     return fs.statSync(p).isFile();
   } catch {
     return false;
   }
-}
-
-/** Remotion's Chrome Headless Shell (node_modules/.remotion/chrome-headless-shell/<platform>/…). */
-function remotionBrowser(root: string): string | null {
-  const base = path.join(root, 'node_modules', '.remotion');
-  const names = WINDOWS ? ['chrome-headless-shell.exe'] : ['chrome-headless-shell'];
-  const walk = (dir: string, depth: number): string | null => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, {withFileTypes: true});
-    } catch {
-      return null;
-    }
-    for (const e of entries) {
-      if (e.isFile() && names.includes(e.name)) return path.join(dir, e.name);
-    }
-    if (depth <= 0) return null;
-    for (const e of entries) {
-      if (e.isDirectory()) {
-        const found = walk(path.join(dir, e.name), depth - 1);
-        if (found) return found;
-      }
-    }
-    return null;
-  };
-  return walk(base, 4);
 }
 
 function systemBrowser(): string | null {
@@ -110,9 +81,9 @@ function systemBrowser(): string | null {
 }
 
 /**
- * Finds a Chromium-based browser: explicit path → VIDEO_MAKER_BROWSER → Remotion's Chrome Headless Shell →
- * system Chrome/Edge/Chromium. If none exists: throws PendingDownload (Remotion's browser, ~100 MB), or, with
- * `allowDownload`, runs `npx remotion browser ensure` and tries again.
+ * Finds a Chromium-based browser: explicit path → VIDEO_MAKER_BROWSER → the render browser (Chromium headless shell) →
+ * system Chrome/Edge/Chromium. If none exists: throws PendingDownload (~100 MB), or, with
+ * `allowDownload`, installs the render browser.
  */
 export function findBrowser(explicit?: string | null, allowDownload = false): string {
   const given = explicit || process.env.VIDEO_MAKER_BROWSER;
@@ -120,22 +91,11 @@ export function findBrowser(explicit?: string | null, allowDownload = false): st
     if (!isFile(given)) throw new Error(`browser not found: ${given}`);
     return given;
   }
-  const root = projectRoot();
-  const found = remotionBrowser(root) || systemBrowser();
+  const found = headlessShell() || systemBrowser();
   if (found) return found;
-  if (!allowDownload) {
-    throw new PendingDownload(
-      `Chrome Headless Shell (Remotion's browser, also used for MediaPipe; ${BROWSER_HINT})`,
-      '~100 MB',
-      'Google (Chrome for Testing) via `npx remotion browser ensure`',
-      path.join(root, 'node_modules', '.remotion') + path.sep,
-    );
-  }
-  console.log('downloading the Chrome Headless Shell (first time only)…');
-  const r = run([npxExe(), 'remotion', 'browser', 'ensure'], {cwd: root, check: false});
-  const after = remotionBrowser(root);
-  if (r.code !== 0 || !after) throw new Error(`npx remotion browser ensure failed:\n${(r.stderr || r.stdout).slice(-1200)}`);
-  return after;
+  if (!allowDownload) throw headlessShellPending();
+  console.log('downloading the Chromium headless shell (first time only)…');
+  return installHeadlessShell(projectRoot());
 }
 
 // ------------------------------------------------------------------ page

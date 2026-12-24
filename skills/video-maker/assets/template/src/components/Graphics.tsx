@@ -1,5 +1,6 @@
 import React from 'react';
-import {AbsoluteFill, Easing, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Easing, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {spring} from '../spring';
 import type {ItemCalc} from '../timeline';
 import {useVisual} from '../context';
 import {colors, font} from '../theme';

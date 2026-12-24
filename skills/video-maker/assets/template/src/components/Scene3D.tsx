@@ -1,6 +1,7 @@
 import React from 'react';
-import {AbsoluteFill, spring, useCurrentFrame, useVideoConfig} from 'remotion';
-import {ThreeCanvas} from '@remotion/three';
+import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {spring} from '../spring';
+import {ThreeCanvas} from '@free-motion/three';
 import {SCENES_3D} from '../scenes3d/registry';
 import {defaultCamera} from '../scenes3d/util';
 import {useVisual} from '../context';

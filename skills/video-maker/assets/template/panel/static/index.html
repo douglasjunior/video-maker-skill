@@ -28,9 +28,9 @@
   </header>
 
   <main class="area">
-    <section class="stage" aria-label="Remotion Studio">
-      <div class="stage-notice" id="stageNotice">Opening Remotion Studio…</div>
-      <iframe id="studio" title="Remotion Studio" hidden></iframe>
+    <section class="stage" aria-label="Free Motion Studio">
+      <div class="stage-notice" id="stageNotice">Opening Free Motion Studio…</div>
+      <iframe id="studio" title="Free Motion Studio" hidden></iframe>
       <a id="studioLink" class="studio-link" target="_blank" rel="noopener noreferrer" hidden>open the Studio in another tab ↗</a>
     </section>
 
@@ -42,6 +42,10 @@
       </div>
 
       <section class="pane" id="pane-requests" role="tabpanel" aria-labelledby="tab-requests">
+        <div class="agent" id="agent" data-status="away" role="status">
+          <span class="agent-dot" aria-hidden="true"></span>
+          <span id="agentText">Looking for your agent…</span>
+        </div>
         <div class="conversation" id="conversation" aria-live="polite"></div>
         <div class="suggestions" id="suggestions" aria-label="Quick suggestions"></div>
         <form class="request" id="requestForm">
@@ -53,7 +57,6 @@
           <label class="sr" for="text">Your request</label>
           <textarea id="text" name="text" rows="4" placeholder="E.g.: make scene 3 shorter and highlight the battery"></textarea>
           <div class="button-row">
-            <button type="button" class="bt bt-mini" id="btNew" title="Claude forgets the previous requests">New conversation</button>
             <button type="button" class="bt" id="btStop" disabled>Stop</button>
             <button type="submit" class="bt bt-primary" id="btSend">Send</button>
           </div>

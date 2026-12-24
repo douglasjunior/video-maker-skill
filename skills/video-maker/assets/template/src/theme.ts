@@ -1,14 +1,10 @@
-import {loadFont} from '@remotion/fonts';
-import {staticFile} from 'remotion';
+import {loadFont, staticFile} from 'freemotion';
 
 // Font: Barlow (industrial signage and plates — solid, legible on a phone screen, workshop look).
 // Condensed for titles/impact; regular for captions and text. OFL license (public/fonts/OFL.txt).
 //
-// The files live in public/fonts/ and are loaded with @remotion/fonts: rendering works WITHOUT internet
-// and never hangs waiting for Google Fonts (which can time out on a slow or blocked network).
-// Want another Google font? Use @remotion/google-fonts (already installed), for example:
-//   import {loadFont as load} from '@remotion/google-fonts/Oswald';
-//   const {fontFamily} = load('normal', {weights: ['700'], subsets: ['latin']});
+// The files live in public/fonts/, so rendering works WITHOUT internet and never waits for Google Fonts.
+// Another font: put its .woff2 files in public/fonts/ and load them the same way.
 const BARLOW = 'Barlow VideoMaker';
 const CONDENSED = 'Barlow Condensed VideoMaker';
 
