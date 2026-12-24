@@ -148,4 +148,4 @@ Conte ao agente o que aconteceu: ele vê o erro e conhece os problemas comuns. S
 - [Como funciona por dentro](docs/how-it-works.md): o arquivo do projeto, as ferramentas, o que é instalado, licenças *(em inglês)*
 - [Como contribuir](CONTRIBUTING.md) *(em inglês)*
 
-Feito com [Free Motion](https://github.com/douglasjunior/freemotion). [Licença MIT](LICENSE) © Douglas Nassif Roma Junior.
+Feito com [Free Motion](https://github.com/douglasjunior/freemotion). [Licença MIT](LICENSE) © [Douglas Nassif Roma Junior](https://douglasjunior.work).

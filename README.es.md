@@ -148,4 +148,4 @@ Cuéntale al agente qué pasó: ve el error y conoce los problemas comunes. Si n
 - [Cómo funciona por dentro](docs/how-it-works.md): el archivo del proyecto, las herramientas, qué se instala, licencias *(en inglés)*
 - [Cómo contribuir](CONTRIBUTING.md) *(en inglés)*
 
-Hecho con [Free Motion](https://github.com/douglasjunior/freemotion). [Licencia MIT](LICENSE) © Douglas Nassif Roma Junior.
+Hecho con [Free Motion](https://github.com/douglasjunior/freemotion). [Licencia MIT](LICENSE) © [Douglas Nassif Roma Junior](https://douglasjunior.work).

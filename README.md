@@ -148,4 +148,4 @@ Tell the agent what happened: it can see the error and knows the common problems
 - [How it works inside](docs/how-it-works.md): the project file, the tools, what gets installed, licenses *(in English)*
 - [How to contribute](CONTRIBUTING.md) *(in English)*
 
-Made with [Free Motion](https://github.com/douglasjunior/freemotion). [MIT license](LICENSE) © Douglas Nassif Roma Junior.
+Made with [Free Motion](https://github.com/douglasjunior/freemotion). [MIT license](LICENSE) © [Douglas Nassif Roma Junior](https://douglasjunior.work).
