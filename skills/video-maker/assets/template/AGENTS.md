@@ -10,7 +10,7 @@ the user asks or when you open it (`docs/panel.md`). The [`video-maker` skill](h
 - `shorts/*.json`: other edits (native shorts), same format. `translations/*.json`: other languages.
 - `raw/`: original footage. **Never modify, move or delete.**
 - `public/`: media used by the edit: `clips/` (converted; use these in shots), `timelapse/`, `cutouts/`, `narration/`, `music/`,
-  `sfx/`, `images/`, `models3d/`, `fonts/`.
+  `sfx/`, `images/`, `models3d/`, `fonts/`. Put stills directly in `public/images/` and use `image` and `duration` in shots.
 - `analysis/`: `summary.md`, `sheets/*.jpg` (contact sheets: look at them), `transcripts/`, `cuts_*.json`.
 - `output/`: exports, and `output/check/` with the sheets of `check_video.ts`.
 - `thumbnails/`, `publish/`: packaging; captions, chapters and upload data.

@@ -11,7 +11,9 @@ import {
   safeName, saveProject, setupConsole,
 } from './common';
 import {computeTimeline, type Timeline, type ShotCalc} from '../src/timeline';
-import type {Project, Shot, Short} from '../src/types';
+import {framingAtFrame} from '../src/framing';
+import type {TrackingData} from '../src/tracking';
+import type {Project, Short} from '../src/types';
 import {Vision, findBrowser} from './vision';
 
 const HELP = `Creates a 9:16 Short/Reels from a segment of the long video.
@@ -47,8 +49,10 @@ const SAMPLE_W = 192; // width of the analyzed image
 const FACE_URL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite';
 const FACE_MODEL = 'blaze_face_short_range.tflite';
 
-/** Absolute video time → (shot, time in the clip, computed shot). */
-function sourceAt(timeline: Timeline, t: number): [Shot, number, ShotCalc] | null {
+type Center = [number, number];
+
+/** Absolute video time → the clip and its local frame. */
+function sourceAt(timeline: Timeline, t: number) {
   const fps = timeline.fps;
   const q = Math.trunc(t * fps);
   for (const sc of timeline.scenes) {
@@ -56,8 +60,10 @@ function sourceAt(timeline: Timeline, t: number): [Shot, number, ShotCalc] | nul
       const loc = q - sc.start;
       for (const tc of sc.shots) {
         if (tc.from <= loc && loc < tc.from + tc.frames) {
-          const rel = tc.frozen ? tc.frozenFrame : loc - tc.from;
-          return [tc.shot, tc.initialCut / fps + (rel * tc.rate) / fps, tc];
+          const {clip} = tc.shot;
+          if (!clip) return null;
+          const frame = tc.frozen ? tc.frozenFrame : loc - tc.from;
+          return {clip, sc: tc, frame, time: (tc.initialCut + frame * tc.rate) / fps};
         }
       }
       return null;
@@ -79,27 +85,29 @@ function spawnBinary(args: string[]): Buffer | null {
   return r.status === 0 ? (r.stdout as Buffer) : null;
 }
 
-function motionCenter(a: Buffer, b: Buffer, w: number, h: number): number | null {
-  let total = 0;
+function motionCenter(a: Buffer, b: Buffer, w: number, h: number): Center | null {
+  let totalX = 0;
+  let totalY = 0;
   let weight = 0;
   for (let y = 0; y < h; y += 2) {
     const base = y * w;
     for (let x = 0; x < w; x += 2) {
       const d = Math.abs(a[base + x] - b[base + x]);
       if (d > 18) {
-        total += x * d;
+        totalX += x * d;
+        totalY += y * d;
         weight += d;
       }
     }
   }
   if (weight < 400) return null;
-  return total / weight / w;
+  return [totalX / weight / w, totalY / weight / h];
 }
 
-const TRACKINGS = new Map<string, any>();
+const TRACKINGS = new Map<string, TrackingData | null>();
 
 /** Best option: body tracking (track_body.ts), if it exists for the clip — center between nose and shoulders. */
-function trackingCenter(root: string, clip: string, tClip: number): number | null {
+function trackingCenter(root: string, clip: string, tClip: number): Center | null {
   const file = path.join(root, 'public', 'tracking', `${path.parse(clip).name}.json`);
   if (!TRACKINGS.has(clip)) {
     try {
@@ -111,12 +119,17 @@ function trackingCenter(root: string, clip: string, tClip: number): number | nul
   const r = TRACKINGS.get(clip);
   if (!r) return null;
   const i = Math.round((tClip - r.start) * r.fps);
-  if (!(i >= 0 && i < r.frames) || !r.pose[i]) return null;
-  const pts = [0, 11, 12].map((k) => r.pose[i][k]).filter((p: number[]) => p[2] >= 0.5);
-  return pts.length ? pts.reduce((s: number, p: number[]) => s + p[0], 0) / pts.length : null;
+  const pose = r.pose[i];
+  if (!(i >= 0 && i < r.frames) || !pose) return null;
+  const pts = [0, 11, 12].map((k) => pose[k]).filter((p) => p?.[2] >= 0.5);
+  if (!pts.length) return null;
+  return [
+    pts.reduce((s, p) => s + p[0], 0) / pts.length,
+    pts.reduce((s, p) => s + p[1], 0) / pts.length,
+  ];
 }
 
-type FaceFinder = (buf: Buffer, w: number, h: number) => Promise<number | null>;
+type FaceFinder = (buf: Buffer, w: number, h: number) => Promise<Center | null>;
 
 /** MediaPipe FaceDetector in the browser (started on first use). null = not available. */
 async function faceDetector(allowDownload: boolean, browser?: string): Promise<{find: FaceFinder; close: () => Promise<void>} | null> {
@@ -168,7 +181,7 @@ async function faceDetector(allowDownload: boolean, browser?: string): Promise<{
       .filter((f) => f.w >= minSize && f.h >= minSize);
     if (!faces.length) return null;
     const best = faces.reduce((m, f) => (f.w * f.h > m.w * m.h ? f : m));
-    return (best.x + best.w / 2) / w;
+    return [(best.x + best.w / 2) / w, (best.y + best.h / 2) / h];
   };
   return {find, close: async () => { if (vision) await vision.close(); }};
 }
@@ -180,16 +193,9 @@ function cropRgba(buf: Buffer, w: number, x0: number, cw: number, h: number): Bu
   return out;
 }
 
-/** Normalized x in the clip → normalized x in the long video's frame (fit + zoom). */
-function toOutput(x: number, shot: Shot, info: {w: number; h: number}, W: number, H: number): number {
-  const {w, h} = info;
-  const s = shot.fit === 'contain' ? Math.min(W / w, H / h) : Math.max(W / w, H / h);
-  const px = (W - w * s) / 2 + x * w * s;
-  const xo = px / W;
-  const z: any = shot.zoom || {};
-  const zm = (((z.from ?? 1) || 1) + ((z.to ?? z.from ?? 1) || 1)) / 2;
-  const fx = (z.focus || [0.5, 0.5])[0];
-  return fx + (xo - fx) * zm;
+/** Normalized clip point → normalized x in the long video's frame. */
+function toOutput([x, y]: Center, sc: ShotCalc, frame: number, info: {w: number; h: number}, W: number, H: number): number {
+  return framingAtFrame(sc, frame).point(x, y, info.w, info.h, W, H)[0] / W;
 }
 
 const round = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
@@ -301,17 +307,17 @@ async function main(): Promise<void> {
         const found = sourceAt(timeline, t);
         let x: number | null = null;
         if (found) {
-          const [shot, tsClip] = found;
-          const file = path.join(root, 'public', shot.clip);
+          const {clip, sc, frame, time: tsClip} = found;
+          const file = path.join(root, 'public', clip);
           if (fs.existsSync(file)) {
-            if (!infos.has(shot.clip)) {
+            if (!infos.has(clip)) {
               const v = ffprobe(file).streams.find((s: any) => s.codec_type === 'video');
-              infos.set(shot.clip, {w: parseInt(v.width, 10), h: parseInt(v.height, 10)});
+              infos.set(clip, {w: parseInt(v.width, 10), h: parseInt(v.height, 10)});
             }
-            const inf = infos.get(shot.clip)!;
-            const xr = trackingCenter(root, shot.clip, tsClip);
+            const inf = infos.get(clip)!;
+            const xr = trackingCenter(root, clip, tsClip);
             if (xr !== null) {
-              x = toOutput(xr, shot, inf, W, H);
+              x = toOutput(xr, sc, frame, inf, W, H);
               usedTracking = true;
             }
             const aw = SAMPLE_W;
@@ -324,7 +330,7 @@ async function main(): Promise<void> {
               const qb = frameAt(ff, file, tsClip + 0.25, aw, ah, 'gray');
               xc = qa && qb ? motionCenter(qa, qb, aw, ah) : null;
             }
-            if (xc !== null && x === null) x = toOutput(xc, shot, inf, W, H);
+            if (xc !== null && x === null) x = toOutput(xc, sc, frame, inf, W, H);
           }
         }
         if (x === null) x = last;

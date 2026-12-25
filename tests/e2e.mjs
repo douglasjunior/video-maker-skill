@@ -162,6 +162,31 @@ await step('a short created after the first export, and images of a moment', () 
   assert.deepEqual(fs.readdirSync(file('output', 'stills')).sort(), ['video-0_01.png', 'video-2.5.png']);
 });
 
+await step('pan a landscape image across a portrait shot', () => {
+  const width = 360;
+  const height = 640;
+  fs.mkdirSync(file('public', 'images'), {recursive: true});
+  ffmpeg('-f', 'lavfi', '-i', 'color=black:s=640x360', '-vf',
+    'drawbox=x=0:y=0:w=64:h=360:color=red:t=fill,drawbox=x=576:y=0:w=64:h=360:color=blue:t=fill',
+    '-frames:v', '1', '-update', '1', file('public', 'images', 'edges.png'));
+  write('shorts/pan.json', {
+    ...read('project.json'), title: 'Photo pan', music: undefined, shorts: undefined, format: {width, height, fps: 30},
+    scenes: [{id: 'pan', name: 'Pan', shots: [{image: 'images/edges.png', duration: 1, zoom: {focus: [0, 0.5], focusTo: [1, 0.5]}}]}],
+  });
+  const output = file('output', 'photo_pan.mp4');
+  tool('render', ['--edit', 'shorts/pan.json', '--output', output, ...gl]);
+  const frames = spawnSync('ffmpeg', ['-v', 'error', '-i', output,
+    '-vf', 'select=eq(n\\,0)+eq(n\\,29),format=rgb24,crop=iw:1:0:ih/2',
+    '-fps_mode', 'passthrough', '-f', 'rawvideo', '-']);
+  assert.equal(frames.status, 0, frames.stderr.toString());
+  assert.equal(frames.stdout.length, width * 3 * 2);
+  const pixel = (frame, x) => [...frames.stdout.subarray((frame * width + x) * 3, (frame * width + x + 1) * 3)];
+  const [red, greenAtStart, blueAtStart] = pixel(0, 8);
+  const [redAtEnd, greenAtEnd, blue] = pixel(1, width - 9);
+  assert.ok(red > 200 && greenAtStart < 40 && blueAtStart < 40, 'the first frame shows the red left edge');
+  assert.ok(blue > 200 && redAtEnd < 40 && greenAtEnd < 40, 'the last frame shows the blue right edge');
+});
+
 await step('check', () => {
   assert.match(tool('check_video'), /OK: no technical problem/);
   assert.match(tool('check_video', ['--edit', 'shorts/tip.json']), /OK: no technical problem/);

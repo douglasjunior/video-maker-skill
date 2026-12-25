@@ -17,6 +17,7 @@ Combine sparingly: one new piece of information on screen at a time.
 | Circled highlight | "Highlight the fuse here" | `{"type":"highlight","x":..,"y":..,"label":"5 A fuse","onWord":"fuse","duration":2.5,"sound":"ding"}` — find x/y with `analyze_clips.ts --detail` |
 | Detail zoom | "Zoom in on the connector" | on the shot: `"zoom": {"from":1,"to":1.3,"focus":[x,y]}` |
 | Speed badge | (automatic) | shows up on its own above 1.5× |
+| Photo pan | "Move across the photo from left to right" | on a wide shot in a vertical video: `"zoom": {"focus":[0,0.5],"focusTo":[1,0.5]}` |
 | Timelapse | "Make a timelapse of the wiring" | `speed_up.ts ... --duration 12 --smooth` and paste the shot |
 | Clip over the speech | "Show the bench while I talk about it" | `{"type":"clip","clip":"clips/IMG_0007.mp4","start":3,"end":7,"onWord":"bench"}` |
 | Diagram | "Show the schematic" | image in `public/images/` + `{"type":"image","file":"images/schematic.png","position":"right"}` |

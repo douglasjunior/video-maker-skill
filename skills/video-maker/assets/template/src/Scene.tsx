@@ -94,7 +94,7 @@ export const Scene: React.FC<{scn: SceneCalc; project: Project; noCaptions?: boo
   return (
     <AbsoluteFill style={{background: colors.graphite}}>
       {scn.shots.map((sc, i) => (
-        <Sequence key={`t${i}`} from={sc.from} durationInFrames={sc.frames} name={sc.frozen ? 'missing image' : fileName(sc.shot.clip ?? 'shot')} track="clip">
+        <Sequence key={`t${i}`} from={sc.from} durationInFrames={sc.frames} name={sc.frozen ? 'missing image' : fileName(sc.shot.image ?? sc.shot.clip)} track="clip">
           <Shot sc={sc} narration={scn.narration} />
         </Sequence>
       ))}

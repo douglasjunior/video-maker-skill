@@ -37,6 +37,7 @@
 | *"Quita las pausas y los errores de esta grabación en la que hablo."* | un discurso limpio, con subtítulos y sin las frases repetidas |
 | *"Haz un video que compare estas dos aplicaciones. Tú grabas la pantalla."* | el agente graba la pantalla solo, escribe el guion y narra |
 | *"Explica con animaciones cómo funciona un aire acondicionado."* | dibujos, gráficos y escenas 3D al ritmo de la narración |
+| *"Haz un video con estas fotos e ilustraciones."* | imágenes con movimientos de cámara y zoom |
 | *"Haz tres Shorts a partir de este video."* | videos verticales que se entienden por sí solos, para YouTube, Instagram y TikTok |
 | *"Ahora en inglés."* | título, descripción y subtítulos traducidos y, si quieres, doblaje |
 | *"Haz la miniatura y prepara la subida a YouTube."* | opciones de miniatura, título, descripción y capítulos; solo lo sube después de tu sí |

@@ -37,6 +37,7 @@
 | *"Tire as pausas e os erros desta gravação em que eu falo."* | uma fala limpa, com legendas e sem as frases repetidas |
 | *"Faça um vídeo comparando estes dois aplicativos. Você grava a tela."* | o agente grava a tela sozinho, escreve o roteiro e narra |
 | *"Explique com animações como funciona um ar-condicionado."* | desenhos, gráficos e cenas 3D no tempo da narração |
+| *"Faça um vídeo com estas fotos e ilustrações."* | imagens com movimentos de câmera e zoom |
 | *"Faça três Shorts a partir deste vídeo."* | vídeos verticais que se entendem sozinhos, para YouTube, Instagram e TikTok |
 | *"Agora em espanhol."* | título, descrição e legendas traduzidos e, se você quiser, dublagem |
 | *"Faça a thumbnail e prepare o envio para o YouTube."* | opções de thumbnail, título, descrição e capítulos; ele só envia depois do seu sim |

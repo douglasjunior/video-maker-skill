@@ -14,7 +14,7 @@ node --import tsx tools/check_video.ts --video any.mp4                       # a
 |---|---|
 | wrong number of frames | exported before the last change |
 | black picture | shot past the end of the clip, missing file, 3D without a GPU (`--gl swangle`) |
-| nothing moves | footage shorter than the narration: add a shot, slow zoom, or an animation. On a still diagram, fine |
+| nothing moves | clip shorter than the narration: add a shot or an animation. A static image shot can be intentional |
 | silence | take not generated, or a pause left by a cut |
 | clipped samples, burst | a clip recorded too loud, or silence that was normalized |
 | sound and picture with different lengths | a file with variable frame rate that skipped `prepare_clips.ts` |

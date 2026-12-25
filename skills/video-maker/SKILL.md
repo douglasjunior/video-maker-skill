@@ -1,11 +1,11 @@
 ---
 name: "video-maker"
-description: Complete video editor, from raw footage to a published video. Edits what was filmed with a phone or camera, cuts talking-head videos, records the computer screen by itself, writes the script, narrates (ElevenLabs, a clone of the user's voice, or free local voices), adds captions, titles, explanatory animations, 3D, music and effects, mixes, checks the result, makes Shorts/Reels/TikTok, thumbnails, titles, translations and dubs, and uploads to YouTube. Built on Free Motion and ffmpeg; Windows, macOS and Linux. ALWAYS use it when the user talks about editing or cutting a video, first cut, recording the screen for a video, narration, voiceover, voice cloning, captions, subtitles, script, Shorts, Reels, TikTok, timelapse, video animation, thumbnail, video title, chapters, dubbing, publishing on YouTube, body tracking, removing pauses, "make scene X shorter" or project.json, even without saying "skill" and even for a tweak to a video in progress.
+description: Complete video editor, from raw footage to a published video. Edits what was filmed with a phone or camera, cuts talking-head videos, records the computer screen by itself, writes the script, narrates (ElevenLabs, a clone of the user's voice, or free local voices), adds captions, titles, explanatory animations, 3D, still images with pans and zooms, music and effects, mixes, checks the result, makes Shorts/Reels/TikTok, thumbnails, titles, translations and dubs, and uploads to YouTube. Built on Free Motion and ffmpeg; Windows, macOS and Linux. ALWAYS use it when the user talks about editing or cutting a video, first cut, recording the screen for a video, narration, voiceover, voice cloning, captions, subtitles, script, Shorts, Reels, TikTok, timelapse, video animation, thumbnail, video title, chapters, dubbing, publishing on YouTube, body tracking, removing pauses, "make scene X shorter" or project.json, even without saying "skill" and even for a tweak to a video in progress.
 license: MIT
 metadata:
   author: Douglas Nassif Roma Junior (https://github.com/douglasjunior)
   repository: https://github.com/douglasjunior/video-maker-skill
-  version: "1.1.1"
+  version: "1.2.0"
 ---
 
 # Video Maker
@@ -44,7 +44,7 @@ narration because a fact was wrong, or animation because the narration changed, 
 | # | Phase | How | Done when |
 |---|---|---|---|
 | 1 | **Brief** | environment, project, at most 3 questions | you know the subject, the audience, the length, the voice and where it will be published |
-| 2 | **Material** | copy to `raw/`, `prepare_clips.ts`, `analyze_clips.ts`; or `record_screen.ts` | you looked at the contact sheets and know what each clip shows |
+| 2 | **Material** | copy to `raw/`, `prepare_clips.ts`, `analyze_clips.ts`; or `record_screen.ts`. Put stills directly in `public/images/` | you know what each clip or still shows |
 | 3 | **Script** | `script.md`; every number and claim checked against the material | the user approved the text |
 | 4 | **Voice** | `generate_narration.ts` (or `transcribe.ts` for a recording) | the user approved a sample of the voice, then every scene has audio |
 | 5 | **Assembly** | `project.json`, following the words of the narration; `timeline.ts` | no unexplained warnings; the user watched a draft |
@@ -154,6 +154,7 @@ alternative (`alternatives.md`).
 - "the voice says X wrong" → `narration.pronunciation` (`{"SQLite": "S Q Lite"}`); captions keep the written form.
 - "it sounds robotic/metallic" → `narration.md` → When it sounds wrong. Usually long blocks or written-style text.
 - "the music covers the voice" → `mix.ts --stems` and listen; then `sound.md`.
+- "pan across this photo" → add an `image` shot with `duration` and set `zoom.focus` and `zoom.focusTo` (`project-json.md`).
 - "show X while I talk" → overlay `clip` over the speech (`talking-head.md` → Support pictures).
 - "animate these numbers / this process" → overlay `animation` (`animations.md`); objects in space → `scene3d` (`scenes3d.md`).
 - "now in English/Spanish" → `localization.md`: title, description and captions first, the dub after.

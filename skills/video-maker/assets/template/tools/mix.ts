@@ -293,7 +293,7 @@ function soundsOf(root: string, project: Project, timeline: Timeline, voices: Vo
   for (const sc of timeline.scenes) {
     const sceneStart = sc.start / fps;
     for (const shot of [...sc.shots, ...sc.overlays.flatMap((oc) => oc.shot ?? [])]) {
-      if (shot.frozen || shot.volume <= 0) continue;
+      if (!shot.shot.clip || shot.frozen || shot.volume <= 0) continue;
       const file = publicPath(root, shot.shot.clip);
       if (!hasAudio(file)) continue;
       cues.push({

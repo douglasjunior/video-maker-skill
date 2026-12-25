@@ -52,7 +52,9 @@ Each scene has one job. Mark `chapter` where the subject changes (YouTube asks f
 ## Framing and zoom
 
 - Vertical clip in 16:9: `"fit": "contain"` (blurred background). If the subject fills the center, `fill`.
-- Slow zoom in still shots of 4 s or more: `from 1 → to 1.1–1.25`, `focus` on what matters. **Maximum 1.35** for 1080p sources; a 4K source
+- Put photos and illustrations in `public/images/` and add them as shots with `image` and `duration`. Skip `prepare_clips.ts` for stills.
+- Pan across a cropped shot with `zoom.focus` and `zoom.focusTo`, using coordinates as seen on screen.
+- Slow zoom in static shots of 4 s or more: `from 1 → to 1.1–1.25`, `focus` on what matters. **Maximum 1.35** for 1080p sources; a 4K source
   takes up to 2 in a 1080p video.
 - Screen recordings: text must be readable on a phone. Zoom into the region in use; a whole desktop is only for showing where you are.
 - Match color and exposure between cameras in the preparation, not scene by scene.

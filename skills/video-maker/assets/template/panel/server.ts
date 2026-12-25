@@ -285,7 +285,12 @@ function scenesData() {
   });
   return {
     title: proj.title ?? '', fps, total: round(tl.total / fps, 2), scenes, warnings: tl.warnings, composition: 'Video',
-    has: {edit: tl.scenes.length > 1, clips: tl.scenes.some((sc) => sc.shots.length > 0), narration: tl.scenes.some((sc) => sc.narration !== null)},
+    has: {
+      edit: tl.scenes.length > 1,
+      shots: tl.scenes.some((sc) => sc.shots.length > 0),
+      clips: tl.scenes.some((sc) => sc.shots.some(({shot}) => shot.clip !== undefined)),
+      narration: tl.scenes.some((sc) => sc.narration !== null),
+    },
   };
 }
 

@@ -46,7 +46,7 @@ export type TimelineJson = {
     factor: number;
     mode: string;
     narration: {from: number; frames: number; estimated: boolean} | null;
-    shots: {
+    shots: ({
       index: number;
       from: number;
       frames: number;
@@ -56,10 +56,7 @@ export type TimelineJson = {
       volume: number;
       frozen: boolean;
       frozenFrame: number;
-      clip: string | null;
-      start: number;
-      end: number;
-    }[];
+    } & ({clip: string; start: number; end: number} | {image: string; duration: number}))[];
     overlays: {index: number; type: string; from: number; frames: number; items?: {text: string; frame: number}[]}[];
     words: Word[];
     warnings: string[];
@@ -95,9 +92,9 @@ export function timelineToJson(t: Timeline): TimelineJson {
         volume: s.volume,
         frozen: s.frozen,
         frozenFrame: s.frozenFrame,
-        clip: s.shot.clip ?? null,
-        start: s.shot.start,
-        end: s.shot.end,
+        ...(s.shot.image !== undefined
+          ? {image: s.shot.image, duration: s.shot.duration}
+          : {clip: s.shot.clip, start: s.shot.start, end: s.shot.end}),
       })),
       overlays: sc.overlays.map((o) => {
         const out: TimelineJson['scenes'][number]['overlays'][number] = {index: o.index, type: o.overlay.type, from: o.from, frames: o.frames};
@@ -135,13 +132,13 @@ export function checkFiles(root: string, project: Project, timeline: Timeline | 
   const pub = path.join(root, 'public');
   const scenes = project.scenes ?? [];
   timeline.scenes.forEach((sc, i) => {
-    const scene: any = scenes[i];
+    const scene = scenes[i];
     if (!scene) return;
-    const seen = new Set<string | undefined>();
+    const seen = new Set<string>();
     for (const t of scene.shots ?? []) {
-      for (const key of ['clip', 'cutout']) {
-        const rel = t[key];
-        if (rel && !seen.has(rel) && !exists(path.join(pub, rel))) sc.warnings.push(`file does not exist: public/${rel}`);
+      for (const rel of [t?.clip, t?.image, t?.cutout]) {
+        if (typeof rel !== 'string' || !rel || seen.has(rel)) continue;
+        if (!exists(path.join(pub, rel))) sc.warnings.push(`file does not exist: public/${rel}`);
         seen.add(rel);
       }
     }
@@ -152,8 +149,9 @@ export function checkFiles(root: string, project: Project, timeline: Timeline | 
       if (o.type === 'image' && o.file && !exists(path.join(pub, o.file))) sc.warnings.push(`image does not exist: public/${o.file}`);
       if (['skeleton', 'trail', 'objectInHand'].includes(o.type)) {
         for (const t of scene.shots ?? []) {
-          const name = path.parse(t.clip ?? '').name;
-          if (t.clip && !exists(path.join(pub, 'tracking', `${name}.json`))) sc.warnings.push(`${o.type}: missing tracking for ${t.clip} (run tools/track_body.ts)`);
+          if (typeof t?.clip !== 'string' || !t.clip || t.image !== undefined) continue;
+          const name = path.parse(t.clip).name;
+          if (!exists(path.join(pub, 'tracking', `${name}.json`))) sc.warnings.push(`${o.type}: missing tracking for ${t.clip} (run tools/track_body.ts)`);
         }
         if (o.type === 'objectInHand' && o.model && !exists(path.join(pub, 'models3d', o.model)))
           sc.warnings.push(`objectInHand: model does not exist: public/models3d/${o.model}`);
@@ -163,7 +161,7 @@ export function checkFiles(root: string, project: Project, timeline: Timeline | 
   });
   const repeated = repeatedShort(root);
   if (repeated) timeline.warnings.push(repeated);
-  const music = (project as any).music?.file;
+  const music = project.music?.file;
   if (music && !exists(path.join(pub, music))) timeline.warnings.push(`music track does not exist: public/${music}`);
 }
 
