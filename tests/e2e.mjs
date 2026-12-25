@@ -265,8 +265,11 @@ await step('the panel follows the video and controls it', async () => {
     project.scenes[0].overlays[0].text = 'What *changed*';
     write('project.json', project);
     tool('chat', ['reply', 'Done.']);
-    await page.click('.changes .chip'); // plays the first scene, and stops at its end
-    await page.waitForFunction(() => document.querySelector('.changes').textContent.includes('1. Opening') && document.querySelector('#moment').value > '00:01');
+    await page.waitForSelector('.changes');
+    assert.match(await page.textContent('.changes'), /1\. Opening/);
+    await page.click('.changes .chip'); // goes to the first scene, and plays it
+    await moment('^00:00');
+    await moment('^00:01');
     await page.click('#btPick');
     const layer = page.frameLocator('#studio').locator('[data-freemotion-pick]');
     const {width, height} = await layer.boundingBox();
@@ -274,7 +277,9 @@ await step('the panel follows the video and controls it', async () => {
     await page.waitForFunction(() => /point/.test(document.querySelector('#momentHint').textContent));
     const request = await ask('bigger');
     assert.match(request, /request about 00:0\d\.\d ◎ \(scene 1 "Opening"/);
-    const [, still] = /render\.ts (--still .+ --mark 0\.25\d*,0\.\d+)\)/.exec(request);
+    assert.match(request, /render\.ts --still \S+ --mark \S+\)/);
+    const [, still, x, y] = /render\.ts (--still \S+ --mark ([\d.]+),([\d.]+))\)/.exec(request);
+    assert.ok(Math.abs(x - 0.25) < 0.01 && Math.abs(y - 0.5) < 0.01, `the point is not where the click was: ${still}`); // a click lands on a whole pixel
     assert.match(tool('render', [...still.split(' '), ...gl]), /-mark\.png/);
 
     // an error is told only when nobody is working on it
