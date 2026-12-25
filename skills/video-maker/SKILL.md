@@ -5,7 +5,7 @@ license: MIT
 metadata:
   author: Douglas Nassif Roma Junior (https://github.com/douglasjunior)
   repository: https://github.com/douglasjunior/video-maker-skill
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Video Maker
