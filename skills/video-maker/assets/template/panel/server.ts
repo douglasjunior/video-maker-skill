@@ -380,18 +380,18 @@ function serveStatic(res: http.ServerResponse, name: string): void {
 }
 
 function handleGet(req: http.IncomingMessage, res: http.ServerResponse, url: URL): void {
-  const route = url.pathname;
-  if (route === '/' || route === '/index.html') return serveStatic(res, 'index.html');
-  if (route.startsWith('/static/')) {
-    const name = route.slice('/static/'.length);
-    if (name === 'freemotion-embed.js') return send(res, 200, CONTENT_TYPES['.js'], fs.readFileSync(EMBED));
-    if (!/^[a-z0-9_-]+\.(js|css|svg|ico)$/.test(name)) return sendError(res, 404, 'not found');
-    return serveStatic(res, name);
-  }
-  if (!route.startsWith('/api/')) return sendError(res, 404, 'not found');
-  if (!tokenOk(req)) return sendError(res, 403, 'invalid token');
-  const q = url.searchParams;
   try {
+    const route = url.pathname;
+    if (route === '/' || route === '/index.html') return serveStatic(res, 'index.html');
+    if (route.startsWith('/static/')) {
+      const name = route.slice('/static/'.length);
+      if (name === 'freemotion-embed.js') return send(res, 200, CONTENT_TYPES['.js'], fs.readFileSync(EMBED));
+      if (!/^[a-z0-9_-]+\.(js|css|svg|ico)$/.test(name)) return sendError(res, 404, 'not found');
+      return serveStatic(res, name);
+    }
+    if (!route.startsWith('/api/')) return sendError(res, 404, 'not found');
+    if (!tokenOk(req)) return sendError(res, 403, 'invalid token');
+    const q = url.searchParams;
     if (route === '/api/state') {
       return sendJson(res, {
         studio: S.studio, studioOff: !S.studioProc, undo: snapshots(ROOT).length, render: S.render,
@@ -416,7 +416,8 @@ function handleGet(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       return send(res, 200, 'image/jpeg', fs.readFileSync(file));
     }
   } catch (e) {
-    return sendError(res, 500, `${(e as Error).name}: ${(e as Error).message}`);
+    if (!res.headersSent) sendError(res, 500, `${(e as Error).name}: ${(e as Error).message}`);
+    return;
   }
   return sendError(res, 404, 'unknown route');
 }
@@ -452,7 +453,7 @@ async function handlePost(req: http.IncomingMessage, res: http.ServerResponse, u
       if (status === 'working' && !stop) return sendError(res, 409, 'wait for the current request to finish (or click Stop)');
       const request = undo(ROOT);
       if (request === null) return sendError(res, 400, 'nothing to undo');
-      S.event('system', `Undone: "${request.slice(0, 120)}"`);
+      S.event('system', `Undone: "${request.slice(0, 120)}"`, {undo: true});
       return sendJson(res, {ok: true, request});
     }
     if (route === '/api/export') {

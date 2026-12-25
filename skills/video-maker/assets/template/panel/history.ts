@@ -37,8 +37,9 @@ function copyFiles(from: string, to: string): void {
 function copyProject(root: string, prefix: string): string {
   const d = new Date();
   const p2 = (x: number) => String(x).padStart(2, '0');
+  // The dot sorts after the hyphen that follows seconds in older copies.
   const name = `${prefix}${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`
-    + `-${randomBytes(2).toString('hex')}`;
+    + `.${String(d.getMilliseconds()).padStart(3, '0')}-${randomBytes(2).toString('hex')}`;
   const dest = path.join(root, '.history', name);
   fs.mkdirSync(dest, {recursive: true});
   fs.copyFileSync(path.join(root, 'project.json'), path.join(dest, 'project.json'));
