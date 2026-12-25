@@ -1,6 +1,7 @@
 // video-maker panel. No dependencies. All content coming from the project goes in through textContent
 // (never innerHTML) — a title or narration text cannot inject HTML/JS here.
-'use strict';
+import {connectStudio} from '/static/freemotion-embed.js';
+import * as moments from '/static/moment.js';
 
 (() => {
   // ---------------------------------------------------------------- token
@@ -19,12 +20,7 @@
     if (text !== undefined && text !== null) e.textContent = String(text);
     return e;
   };
-  const mmss = (s) => {
-    s = Math.max(0, Number(s) || 0);
-    const m = Math.floor(s / 60);
-    const r = s - m * 60;
-    return `${String(m).padStart(2, '0')}:${r.toFixed(1).padStart(4, '0')}`;
-  };
+  const {mmss} = moments;
 
   async function api(route, body) {
     const op = {headers: {'X-Video-Maker-Token': token || ''}};
@@ -76,9 +72,9 @@
   // ---------------------------------------------------------------- conversation
   const conversation = $('conversation');
   const text = $('text');
-  const moment = $('moment');
   let lastEvent = 0;
   let stepGroup = null;
+  let agentStatus = 'away';
 
   function scrollDown() {
     conversation.scrollTop = conversation.scrollHeight;
@@ -98,9 +94,27 @@
     const box = el('div', `msg msg-${ev.type}`);
     if (ev.type === 'user' && ev.moment) box.appendChild(el('span', 'msg-moment', `at ${ev.moment}`));
     box.appendChild(el('div', 'msg-text', ev.text));
+    if (ev.type === 'reply' || ev.type === 'user') document.querySelectorAll('.changes').forEach((old) => old.remove()); // their times are old
+    if (ev.changes?.length && studio) box.appendChild(showChanges(ev.changes));
     conversation.appendChild(box);
     scrollDown();
     if (ev.type === 'reply' || ev.type === 'system') loadScenes();
+  }
+
+  /** Buttons that play what the agent has just changed. */
+  function showChanges(stretches) {
+    const box = el('div', 'changes');
+    box.appendChild(el('span', 'hint', 'See what changed:'));
+    stretches.forEach(({composition, from, to, label}) => {
+      const b = el('button', 'chip', `▶ ${label}`);
+      b.type = 'button';
+      b.addEventListener('click', () => command(async () => {
+        await studio.seek(from, composition);
+        await studio.play({from, to});
+      }));
+      box.appendChild(b);
+    });
+    return box;
   }
 
   const CONNECT = 'Connect to the video panel';
@@ -116,6 +130,8 @@
       line = `${pending ? 'Your request is saved, but no' : 'No'} agent is listening. Say to your agent: "${CONNECT}"`;
     }
     $('agent').dataset.status = status;
+    agentStatus = status;
+    showProblem();
     if ($('agentText').textContent !== line) $('agentText').textContent = line;
     $('btStop').disabled = stop || !(working || pending);
     $('btUndo').disabled = working && !stop;
@@ -135,19 +151,23 @@
     }
   }
 
+  async function ask(request, about) {
+    try {
+      await api('/api/request', {text: request, moment: about});
+      pullEvents();
+      return true;
+    } catch (e) {
+      addEvent({type: 'error', text: e.message});
+      return false;
+    }
+  }
+
   async function send() {
     const t = text.value.trim();
     if (!t) return;
-    const m = moment.value.trim();
     text.value = '';
-    try {
-      await api('/api/request', {text: t, moment: m || null});
-      moment.value = '';
-      pullEvents();
-    } catch (e) {
-      text.value = t;
-      addEvent({type: 'error', text: e.message});
-    }
+    if (await ask(t, moments.about(focus))) setFocus(moments.onSent(focus));
+    else text.value = t;
   }
 
   $('requestForm').addEventListener('submit', (ev) => {
@@ -160,6 +180,11 @@
       send();
     }
   });
+  // the picture stays on what the person is writing about
+  const holdVideo = () => {
+    if (focus.playing) command(() => studio.pause());
+  };
+  text.addEventListener('input', holdVideo);
   $('btStop').addEventListener('click', () => api('/api/stop', {}).catch(() => {}));
   // only what makes sense for this video: `has` comes with the scenes
   const SUGGESTIONS = [
@@ -186,6 +211,7 @@
       b.type = 'button';
       b.addEventListener('click', () => {
         text.value = text.value ? `${text.value.trim()} ${s.toLowerCase()}` : s;
+        holdVideo();
         text.focus();
       });
       suggestionBox.appendChild(b);
@@ -198,6 +224,114 @@
     showTab('requests');
     text.focus();
   }
+
+  // ---------------------------------------------------------------- the Studio, and what the request is about
+  const field = $('moment');
+  let studio = null;
+  let connected = false;
+  let focus = moments.START;
+  let picking = false;
+  let problem = null;
+
+  function setFocus(next) {
+    focus = next;
+    if (connected && focus.range && focus.kind !== 'range') command(() => studio.set({range: null}));
+    showFocus();
+  }
+
+  function showFocus() {
+    if (document.activeElement !== field) field.value = moments.fieldText(focus);
+    $('btClearMoment').disabled = focus.kind === 'none' || !moments.about(focus);
+    $('btPick').hidden = !connected;
+    $('btPick').setAttribute('aria-pressed', String(picking));
+    let hint = connected ? 'Follows the video. Shift + drag the timeline for a stretch.' : 'mm:ss, or a stretch: mm:ss–mm:ss';
+    if (picking) hint = 'Click what you mean in the picture. Esc cancels.';
+    else if (focus.kind === 'none') hint = 'About the whole video';
+    else if (focus.kind === 'range') hint = 'About this stretch';
+    else if (focus.kind === 'point') hint = `About the point you clicked (${Math.round(focus.point.x * 100)}%, ${Math.round(focus.point.y * 100)}%)`;
+    const other = focus.composition && focus.composition !== 'Video' && focus.kind !== 'none' ? ` · ${focus.composition}` : '';
+    if ($('momentHint').textContent !== hint + other) $('momentHint').textContent = hint + other;
+  }
+
+  /** What the Studio refuses is told; what a reload or Esc interrupts is not. */
+  async function command(action) {
+    try {
+      return await action();
+    } catch (e) {
+      if (!['disconnected', 'cancelled'].includes(e.reason)) addEvent({type: 'error', text: `Studio: ${e.message}`});
+      return null;
+    }
+  }
+
+  function connect(iframe, origin) {
+    studio = connectStudio(iframe, {
+      origin,
+      onReady: () => {
+        connected = true;
+        showFocus();
+      },
+      onState: (state) => setFocus(moments.onState(focus, state)),
+      onFrame: (frame) => setFocus(moments.onFrame(focus, frame)),
+      onError: (error) => {
+        problem = error;
+        showProblem();
+      },
+    });
+  }
+
+  function showScene({composition, fps}, {frame, frames}) {
+    const range = {from: frame, to: frame + frames};
+    if (!connected) return setFocus({...focus, fps, kind: 'range', range});
+    return command(async () => {
+      await studio.seek(frame, composition);
+      await studio.set({range});
+    });
+  }
+
+  field.addEventListener('change', () => {
+    const next = moments.onWritten(focus, field.value);
+    if (!next) {
+      field.value = moments.fieldText(focus);
+      return;
+    }
+    setFocus(next);
+    if (!connected || next.kind === 'none') return;
+    command(async () => {
+      await studio.seek(next.kind === 'range' ? next.range.from : next.frame);
+      if (next.kind === 'range') await studio.set({range: next.range});
+    });
+  });
+  field.addEventListener('blur', showFocus);
+  $('btClearMoment').addEventListener('click', () => setFocus(moments.clear(focus)));
+  $('btPick').addEventListener('click', async () => {
+    if (picking) {
+      command(() => studio.cancelPick());
+      return;
+    }
+    picking = true;
+    showFocus();
+    const picked = await command(() => studio.pick('point'));
+    picking = false;
+    if (picked) {
+      setFocus(moments.onPick(focus, picked));
+      text.focus();
+    } else {
+      showFocus();
+    }
+  });
+
+  /** While the agent works, a file that is half-written is not a problem to tell. */
+  function showProblem() {
+    const isOn = problem !== null && agentStatus !== 'working';
+    $('problem').hidden = !isOn;
+    if (isOn) $('problemText').textContent = `The video has an error: ${problem.message.trim().split('\n')[0].slice(0, 300)}`;
+  }
+  $('btFix').addEventListener('click', () => {
+    if (!problem) return;
+    const {kind, compositionId, message, stack} = problem;
+    const trace = (stack ?? '').split('\n').filter((line) => /^\s*at /.test(line) && !line.includes('node_modules')).slice(0, 5).join('\n');
+    ask(`Fix the error that the Studio shows (${[kind, compositionId].filter(Boolean).join(', ')}):\n${message.slice(0, 3000)}\n${trace}`.trim(), null);
+  });
 
   // ---------------------------------------------------------------- scenes
   let loadingScenes = false;
@@ -227,9 +361,9 @@
         if (c.narration) bt.appendChild(el('div', 'scene-narr', c.narration));
         c.warnings.forEach((w) => bt.appendChild(el('div', 'scene-warning', w)));
         bt.addEventListener('click', () => {
-          showMoment(d.composition, c.frame);
-          moment.value = mmss(c.start).replace(/\.\d$/, '');
-          insertIntoRequest(`In scene ${c.n} (${c.name}):`);
+          showScene(d, c);
+          showTab('requests');
+          text.focus();
         });
         li.appendChild(bt);
         list.appendChild(li);
@@ -316,24 +450,19 @@
   $('btCancelRender').addEventListener('click', () => api('/api/cancel-export', {}).catch(() => {}));
   $('btOutput').addEventListener('click', () => api('/api/open-output', {}).catch(() => {}));
 
-  let studioMounted = false;
-  /** Takes the Studio to a frame. It is another site for the browser, so the only way in is its address. */
-  function showMoment(composition, frame) {
-    if (studioMounted) $('studio').src = `${$('studioLink').href}?composition=${encodeURIComponent(composition)}&frame=${frame}`;
-  }
   async function updateState() {
     try {
       const s = await api('/api/state');
-      if (s.studio && s.studioReady && !studioMounted) {
-        studioMounted = true;
+      if (s.studio && !studio) {
         const fr = $('studio');
+        connect(fr, new URL(s.studio).origin);
         fr.src = s.studio;
         fr.hidden = false;
         $('stageNotice').hidden = true;
         const ln = $('studioLink');
         ln.href = s.studio;
         ln.hidden = false;
-      } else if (!s.studio) {
+      } else if (s.studioOff) {
         $('stageNotice').textContent = 'Studio is off (--no-studio). Run: npm run studio';
       }
       $('btUndo').title = s.undo ? `Restores to before the last request (${s.undo} saved)` : 'Nothing to undo';
@@ -360,6 +489,7 @@
     }
   }
 
+  showFocus();
   updateState();
   loadScenes();
   pullEvents();

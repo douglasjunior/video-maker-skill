@@ -53,7 +53,8 @@ If the recommended option of a feature isn't available, say so in 1 line and off
 ## Editing rules
 
 1. **Change only what was asked.** Don't "take the opportunity" to reorganize, rename ids or rewrite text.
-2. A request of the panel "about the moment mm:ss" already says which scene it is; work on it.
+2. A request of the panel says which scene the user was seeing, or the stretch or point they chose (`docs/panel.md`): work on it, unless the
+   text is about something else.
 3. Narration text changed → `generate_narration.ts --scenes <changed ids>`. It costs credits: only what was asked. Scene with
    `engine: "own"`: don't generate; say the user needs to record again. No ElevenLabs key: warn and offer Chatterbox or no narration.
 4. A word the voice gets wrong → `narration.pronunciation`, not a misspelled text.

@@ -66,13 +66,19 @@ Open the panel so I can watch it and ask for changes.
 - **on the left**, your video. Press play, or click any point of the timeline: each scene, animation, text and sound is a block;
 - **on the right**, the conversation. From here on you can ask for changes right there, without going back to the agent's window.
 
-**5. Ask for what you want to change**, in your own words and in your language. To point at a part, write the time in **At moment**, or click the scene in the **Scenes** tab:
+**5. Ask for what you want to change**, in your own words and in your language. The agent knows which part of the video is on the screen, so stop where you want the change and write:
 
 > *"Make this title bigger."*<br>
 > *"The sunset scene is too fast, give it two more seconds."*<br>
 > *"Add a sound when the blue light spreads."*
 
-The agent makes the change, tells you what it did and the video updates by itself. Didn't like it? **Undo**.
+To be more precise:
+
+- **◎ Point at it**, then click the picture: *"make this bigger"*;
+- choose a stretch: hold **Shift** and drag over the timeline, or click a scene in the **Scenes** tab;
+- press **×** next to the time when the request is about the whole video.
+
+The agent makes the change, tells you what it did and the video updates by itself. The **▶** buttons under the answer play only what changed. Didn't like it? **Undo**.
 
 **6. Click "Export video".** The finished file appears in the `output` folder of your project.
 

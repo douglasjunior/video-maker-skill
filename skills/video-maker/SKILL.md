@@ -5,7 +5,7 @@ license: MIT
 metadata:
   author: Douglas Nassif Roma Junior (https://github.com/douglasjunior)
   repository: https://github.com/douglasjunior/video-maker-skill
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Video Maker
@@ -108,7 +108,7 @@ makes any of them work on another edit of the project.
 | `transcribe.ts` / `cut_speech.ts` | recorded voice → timed words (`--text`: no model needed) / talking-head video without pauses and repeated takes (`--remove`, `--keep`, `--between`) |
 | `speed_up.ts`, `cut_out_person.ts`, `track_body.ts` | timelapse above 8×; person without background; skeleton, trails, object in the hand |
 | `mix.ts` | the sound alone, `--stems`, `--lang` (dub track) |
-| `render.ts` | export; renders only the scenes that changed; `--still TIME…` (images), `--fast`, `--segment START END`, `--composition Short-x` |
+| `render.ts` | export; renders only the scenes that changed; `--still TIME…` (images; `--mark X,Y` shows a point), `--fast`, `--segment START END`, `--composition Short-x` |
 | `check_video.ts` | technical checks + sheets of the exported file (`--video` for any file) |
 | `generate_shorts.ts` | 9:16 excerpt of the long video, following the action; `--native` starts a short of its own |
 | `export_captions.ts` | .srt, transcript and chapters; `--lang` |

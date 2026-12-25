@@ -148,6 +148,12 @@ button, input, textarea { font: inherit; color: inherit; }
 .msg-error { background: var(--alert-soft); border-color: var(--alert); color: var(--alert); }
 .msg-system { font-style: italic; color: var(--text-2); background: none; border-style: dashed; }
 .msg-moment { display: inline-block; font: 12px var(--mono); color: var(--text-2); margin-bottom: 2px; }
+.changes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.problem {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 8px 10px; font-size: 13px;
+  background: var(--alert-soft); border: 1px solid var(--alert); border-radius: var(--radius); color: var(--alert); overflow-wrap: anywhere;
+}
+.problem .bt { flex: none; color: var(--text); }
 .steps { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px dotted var(--border); font-size: 13px; color: var(--text-2); }
 .steps li { padding: 1px 0; }
 .steps li::before { content: "▸ "; color: var(--copper); }
@@ -165,9 +171,12 @@ body.busy .steps:last-child li:last-child::after { content: " …"; animation: b
 .request { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
 .moment-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .moment-row label { font-weight: 700; }
-#moment { width: 8ch; font-family: var(--mono); padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+#moment { flex: 1; min-width: 0; max-width: 18ch; font-family: var(--mono); padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
 .hint { color: var(--text-2); font-size: 12.5px; margin: 0; }
-.moment-row .hint { margin-left: auto; }
+.moment-row #btPick { margin-left: auto; }
+#btPick[aria-pressed="true"] { background: var(--weld); color: var(--weld-text); border-color: var(--weld); }
+#momentHint { min-height: 1.4em; }
+.button-row .hint { margin-right: auto; align-self: center; }
 textarea {
   resize: vertical; min-height: 84px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--bg); line-height: 1.35;

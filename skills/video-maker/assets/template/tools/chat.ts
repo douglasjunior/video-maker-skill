@@ -31,9 +31,10 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const command = (action: string, timeout: number) => `node --import tsx tools/chat.ts ${action}${timeout ? ` --timeout ${timeout}` : ''}`;
 
 function describe(requests: Request[]): string {
-  return requests.map(({text, moment, where}) => [
-    `--- request${moment ? ` about the moment ${moment}${where ? ` (${where})` : ''}` : ''}`,
+  return requests.map(({text, moment, where, look, chosen}) => [
+    `--- request${moment ? `${chosen ? ' about' : ', with the video at'} ${moment}${where ? ` (${where})` : ''}` : ''}`,
     text,
+    ...(look ? [`(to see the point: ${look})`] : []),
     '---',
   ].join('\n')).join('\n');
 }

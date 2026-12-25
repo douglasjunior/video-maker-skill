@@ -63,6 +63,10 @@ The timing rule lives in one place, `src/timeline.ts`, so the durations and warn
 agent: it writes the requests to `.panel/`, and the agent of your conversation reads and answers them with `tools/chat.ts`
 ([`references/panel.md`](../skills/video-maker/references/panel.md)).
 
+The Studio is another site for the browser, in an iframe. The page follows and controls it with the messages of
+[`freemotion/embed`](https://github.com/douglasjunior/freemotion#controlling-the-studio-from-the-page), which the Studio only accepts from the address of the panel. That is how a request knows
+where the video was (`panel/static/moment.js`), which scene of which file that is (`panel/where.ts`) and what to play after an answer (`panel/changes.ts`).
+
 ## What gets installed, and when
 
 Required on the computer: **Node.js 20.19+** (or 22.12+, needed to use OBS) and **ffmpeg 6+** (8.1+ to record a single window on Windows). No Python.
