@@ -37,8 +37,11 @@ export function edits(root: string): Edit[] {
   });
 }
 
-/** The agent runs the command in a shell, which may be any of them. */
-const quoted = (file: string) => (/^[\w./-]+$/.test(file) ? file : `"${file.replace(/["`$\\]/g, '?')}"`);
+/** The agent runs the command in a shell, which may be any of them: only between single quotes are $ and ` themselves. */
+function quoted(file: string): string {
+  if (/^[\w./-]+$/.test(file)) return file;
+  return /[$`]/.test(file) && !file.includes("'") ? `'${file}'` : `"${file.replace(/["`$\\]/g, '?')}"`;
+}
 
 /** Where a composition starts, and in which edit: the whole edit, one of its scenes or an excerpt of the long video. */
 function find(root: string, composition: string) {
@@ -47,9 +50,9 @@ function find(root: string, composition: string) {
     const at = {timeline, start: 0, prefix: name && `${file}, `, still: name && ` --edit ${quoted(file)}`, isExcerpt: false};
     if (composition === compositionId(name)) return at;
     const scene = timeline.scenes.find((s) => sceneCompositionId(name, s) === composition);
-    if (scene) return {...at, start: scene.start / timeline.fps};
+    if (scene) return {...at, start: scene.start};
     const excerpt = name ? undefined : project.shorts?.find((s) => compositionId(s.id) === composition);
-    if (excerpt) return {...at, start: excerpt.start, prefix: `the excerpt "${excerpt.id}" of project.json → "shorts", over `, still: ` --composition ${composition}`, isExcerpt: true};
+    if (excerpt) return {...at, start: roundHalf(excerpt.start * timeline.fps), prefix: `the excerpt "${excerpt.id}" of project.json → "shorts", over `, still: ` --composition ${composition}`, isExcerpt: true};
   }
   return null;
 }
@@ -58,12 +61,12 @@ const label = (sc: Timeline['scenes'][number]) => `scene ${sc.index + 1} "${sc.s
 
 function scenesOf({fps, scenes, total}: Timeline, from: number, to?: number): string {
   const sceneAt = (frame: number) => scenes.find((s) => s.start <= frame && frame < s.start + s.frames);
-  const first = Math.min(roundHalf(from * fps), total - 1);
+  const first = Math.min(from, total - 1);
   const start = sceneAt(first);
   if (!start) return '';
   const after = (sc: typeof start, frame: number) => `${((frame - sc.start) / fps).toFixed(1)} s after its start`;
   if (to === undefined) return `${label(start)}, ${after(start, first)}`;
-  const last = Math.max(first, Math.min(roundHalf(to * fps), total) - 1);
+  const last = Math.max(first, Math.min(to, total) - 1);
   const end = sceneAt(last) ?? start;
   if (start !== end) return `from ${label(start)}, ${after(start, first)}, to ${label(end)}, ${after(end, last + 1)}`;
   if (first === start.start && last + 1 === start.start + start.frames) return `all of ${label(start)}`;
@@ -75,9 +78,11 @@ export function describeMoment(root: string, about: Moment): Where {
   const plain = plainMoment(about);
   const at = find(root, composition);
   if (!at) return plain;
-  const scenes = scenesOf(at.timeline, at.start + from, to === undefined ? undefined : at.start + to);
+  const {fps} = at.timeline;
+  const frame = roundHalf(from * fps);
+  const scenes = scenesOf(at.timeline, at.start + frame, to === undefined ? undefined : at.start + roundHalf(to * fps));
   if (x === undefined || y === undefined) return {...plain, where: `${at.prefix}${scenes}`};
-  const time = Number(((at.isExcerpt ? 0 : at.start) + from).toFixed(2));
+  const time = Number((((at.isExcerpt ? 0 : at.start) + frame) / fps).toFixed(3));
   const point = [x, y].map((n) => Number(n.toFixed(3)));
   return {
     ...plain,
