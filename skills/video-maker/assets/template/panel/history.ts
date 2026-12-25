@@ -15,7 +15,7 @@ function copies(root: string, kind: RegExp): string[] {
 
 export const snapshots = (root: string): string[] => copies(root, /^\d/);
 
-function listFiles(base: string): Set<string> {
+export function listFiles(base: string): Set<string> {
   const out = new Set<string>();
   if (!fs.existsSync(base)) return out;
   for (const e of fs.readdirSync(base, {recursive: true, withFileTypes: true})) {
@@ -50,6 +50,10 @@ function copyProject(root: string, prefix: string): string {
 export function snapshot(root: string, label: string): void {
   fs.writeFileSync(path.join(copyProject(root, ''), 'request.txt'), label.slice(0, 2000), 'utf-8');
 }
+
+/** The copy that a request had when it was answered: the next request may already have its own. */
+export const snapshotBefore = (root: string, answered: number): string | undefined =>
+  snapshots(root).filter((copy) => (fs.statSync(path.join(copy, 'request.txt'), {throwIfNoEntry: false})?.mtimeMs ?? Infinity) <= answered).at(-1);
 
 /**
  * Restores the last copy and returns the request it was taken for; null when there is none.

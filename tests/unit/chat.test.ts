@@ -13,7 +13,7 @@ test('a request goes from pending to answered', () => {
   assert.equal(chat.state().status, 'away');
   chat.listen('1', 'Agent A');
   assert.deepEqual([chat.state().status, chat.state().agent], ['listening', 'Agent A']);
-  chat.ask('shorter scene 3', '00:09', 'scene 3');
+  chat.ask('shorter scene 3', {moment: '00:09', where: 'scene 3'});
   assert.equal(chat.state().pending[0].text, 'shorter scene 3');
   assert.equal(chat.take('Agent A')[0].where, 'scene 3');
   assert.deepEqual(chat.take('Agent A'), [], 'it is delivered once');

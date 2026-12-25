@@ -8,8 +8,9 @@
 import * as fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import * as path from 'node:path';
+import type {Where} from './where';
 
-export type Request = {id: string; time: string; text: string; moment?: string; where?: string};
+export type Request = {id: string; time: string; text: string} & Partial<Where>;
 export type UserLine = ({kind: 'message'} & Request) | {kind: 'stop'; time: string; ids: string[]};
 export type AgentLine = {time: string; name: string} & ({kind: 'took'; ids: string[]} | {kind: 'say' | 'reply'; text: string});
 export type ChatState = {
@@ -104,8 +105,8 @@ export class Chat {
 
   // ---- the user's side
 
-  ask(text: string, moment?: string, where?: string): UserLine {
-    const line: UserLine = {kind: 'message', id: randomUUID(), time: new Date().toISOString(), text, ...(moment ? {moment} : {}), ...(where ? {where} : {})};
+  ask(text: string, about: Partial<Where> = {}): UserLine {
+    const line: UserLine = {kind: 'message', id: randomUUID(), time: new Date().toISOString(), text, ...about};
     this.add('user.jsonl', line);
     return line;
   }

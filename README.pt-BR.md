@@ -66,13 +66,19 @@ Abra o painel para eu assistir e pedir mudanças.
 - **à esquerda**, o seu vídeo. Aperte o play ou clique em qualquer ponto da linha do tempo: cada cena, animação, texto e som é um bloco;
 - **à direita**, a conversa. A partir daqui você pode pedir mudanças ali mesmo, sem voltar para a janela do agente.
 
-**5. Peça o que quiser mudar**, do seu jeito e no seu idioma. Para indicar um trecho, escreva o tempo em **At moment** ou clique na cena na aba **Scenes**:
+**5. Peça o que quiser mudar**, do seu jeito e no seu idioma. O agente sabe qual parte do vídeo está na tela, então pare onde você quer a mudança e escreva:
 
 > *"Aumente este título."*<br>
 > *"A cena do pôr do sol está rápida, deixe mais dois segundos."*<br>
 > *"Coloque um som quando a luz azul se espalha."*
 
-O agente faz a mudança, conta o que fez e o vídeo se atualiza sozinho. Não gostou? Clique em **Undo** para desfazer.
+Para ser mais preciso:
+
+- **◎ Point at it** (aponte) e depois um clique na imagem: *"deixe isto maior"*;
+- escolha um trecho: segure **Shift** e arraste sobre a linha do tempo, ou clique em uma cena na aba **Scenes**;
+- clique no **×** ao lado do tempo quando o pedido for sobre o vídeo inteiro.
+
+O agente faz a mudança, conta o que fez e o vídeo se atualiza sozinho. Os botões **▶** embaixo da resposta tocam só o que mudou. Não gostou? Clique em **Undo** para desfazer.
 
 **6. Clique em "Export video"** para exportar. O arquivo pronto aparece na pasta `output` do seu projeto.
 

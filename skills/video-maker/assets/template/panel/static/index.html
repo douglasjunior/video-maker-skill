@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Video Maker</title>
   <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js" type="module"></script>
 </head>
 <body>
   <header class="topbar">
@@ -30,7 +30,7 @@
   <main class="area">
     <section class="stage" aria-label="Free Motion Studio">
       <div class="stage-notice" id="stageNotice">Opening Free Motion Studio…</div>
-      <iframe id="studio" title="Free Motion Studio" hidden></iframe>
+      <iframe id="studio" title="Free Motion Studio" allow="autoplay" hidden></iframe>
       <a id="studioLink" class="studio-link" target="_blank" rel="noopener noreferrer" hidden>open the Studio in another tab ↗</a>
     </section>
 
@@ -46,17 +46,24 @@
           <span class="agent-dot" aria-hidden="true"></span>
           <span id="agentText">Looking for your agent…</span>
         </div>
+        <div class="problem" id="problem" role="alert" hidden>
+          <span id="problemText"></span>
+          <button type="button" class="bt bt-mini" id="btFix">Ask to fix</button>
+        </div>
         <div class="conversation" id="conversation" aria-live="polite"></div>
         <div class="suggestions" id="suggestions" aria-label="Quick suggestions"></div>
         <form class="request" id="requestForm">
           <div class="moment-row">
             <label for="moment">At moment</label>
-            <input id="moment" name="moment" inputmode="numeric" placeholder="mm:ss" maxlength="9" autocomplete="off">
-            <span class="hint">Ctrl+Enter sends</span>
+            <input id="moment" name="moment" placeholder="whole video" maxlength="24" autocomplete="off" aria-describedby="momentHint">
+            <button type="button" class="bt bt-mini" id="btClearMoment" title="Make the request about the whole video" aria-label="Clear the moment">×</button>
+            <button type="button" class="bt bt-mini" id="btPick" title="Click a point of the picture, to show what you mean" hidden>◎ Point at it</button>
           </div>
+          <p class="hint" id="momentHint"></p>
           <label class="sr" for="text">Your request</label>
           <textarea id="text" name="text" rows="4" placeholder="E.g.: make scene 3 shorter and highlight the battery"></textarea>
           <div class="button-row">
+            <span class="hint">Ctrl+Enter sends</span>
             <button type="button" class="bt" id="btStop" disabled>Stop</button>
             <button type="submit" class="bt bt-primary" id="btSend">Send</button>
           </div>

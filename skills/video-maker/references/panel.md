@@ -15,7 +15,7 @@ the panel" means doing the loop below until the command says to stop, not openin
 
 1. Open the panel, and tell the user that they can write there or here.
 2. `node --import tsx tools/chat.ts wait --name "NAME"`, with the name of your product ("Claude Code", "Codex"…). The command **ends when the
-   user writes**, and prints the request with the scene of the moment they were watching.
+   user writes**, and prints the request with [the part of the video it is about](#the-part-a-request-is-about).
 3. Do it. In something longer than a minute, `node --import tsx tools/chat.ts say 'Rendering the draft…'` now and then: it shows progress and
    prints whatever the user wrote meanwhile, or that they asked to stop.
 4. `node --import tsx tools/chat.ts reply --wait 'What changed, in 1 to 4 lines.'` answers and waits for the next one. Back to 3.
@@ -32,6 +32,21 @@ panel closed, another agent took over, or 30 minutes without a message. In that 
 video panel" when they come back.
 
 Text with quotes, backticks, `$` or several lines goes through a file: write `.panel/reply.txt` and use `--file .panel/reply.txt`.
+
+## The part a request is about
+
+The page takes it from the Studio, so the user does not have to say it. The command gives the scene and its id, and the file when it is a short:
+
+| the request comes | because the user | so |
+|---|---|---|
+| `with the video at 00:05.2 (scene 2…)` | only had the video there | "this", "here" and "the title" are what is on the screen then. In "add music" it means nothing: read the request first |
+| `about 00:05.2–00:08.0 (…)` | chose that stretch: Shift + drag on the timeline, or a click on a scene | change that stretch, and nothing else |
+| `about 00:05.2 ◎ (… the point x 0.62, y 0.4…)` | clicked a point of the picture | run the command that comes with it and look at the image: the cross is where they clicked |
+| with none of them | cleared it | it is about the whole video |
+
+After your `reply`, the panel compares the project with its copy from before the request and offers a button to play each scene that changed. There is nothing for you to
+do, but answer once per request, when everything is saved. It also tells the user when the Studio shows an error and you are not working on a
+request, with a button that asks you to fix it: check that the video opens before you answer.
 
 ## What a request may do
 

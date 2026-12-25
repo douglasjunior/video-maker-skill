@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import test from 'node:test';
+import {changes} from '../../skills/video-maker/assets/template/panel/changes';
+import {snapshot, snapshotBefore, snapshots} from '../../skills/video-maker/assets/template/panel/history';
+import {describeMoment} from '../../skills/video-maker/assets/template/panel/where';
+
+type Studio = {compositionId: string; frame: number; fps: number; playing: boolean; range: {from: number; to: number} | null};
+const load = () => import('../../skills/video-maker/assets/template/panel/static/moment.js' as string);
+const video: Studio = {compositionId: 'Video', frame: 0, fps: 30, playing: false, range: null};
+
+test('the moment follows the cursor, until the person chooses something', async () => {
+  const m = await load();
+  let s = m.onState(m.START, video);
+  s = m.onFrame(s, {frame: 156, playing: true});
+  assert.equal(m.fieldText(s), '00:05.2');
+  // a stretch stays while it plays, and while the cursor is inside it
+  s = m.onState(s, {...video, frame: 156, range: {from: 150, to: 240}});
+  assert.equal(m.fieldText(s), '00:05.0–00:08.0');
+  s = m.onFrame(m.onFrame(s, {frame: 160, playing: false}), {frame: 200, playing: false});
+  assert.deepEqual(m.about(s), {composition: 'Video', from: 5, to: 8});
+  assert.equal(m.about(m.onFrame(s, {frame: 300, playing: false})).to, undefined, 'moved out of it by hand');
+  // a point stays while it plays
+  s = m.onPick(s, {frame: 200, x: 0.25, y: 0.5});
+  s = m.onState(s, {...video, frame: 200, playing: true});
+  s = m.onFrame(s, {frame: 260, playing: true});
+  s = m.onState(s, {...video, frame: 270});
+  s = m.onFrame(s, {frame: 270, playing: false});
+  assert.deepEqual(m.about(s), {composition: 'Video', from: 200 / 30, x: 0.25, y: 0.5}, 'the pause is not a movement by hand');
+  assert.equal(m.about(m.onSent(s)).x, undefined);
+  // nothing
+  assert.equal(m.about(m.clear(s)), null);
+  assert.equal(m.fieldText(m.onFrame(m.clear(s), {frame: 30, playing: false})), '00:01.0');
+  assert.equal(m.about(m.onState(s, {...video, compositionId: 'Short-a', frame: 3})).composition, 'Short-a', 'another composition');
+});
+
+test('the moment can be written, with or without the Studio', async () => {
+  const m = await load();
+  assert.equal(m.fieldText(m.START), '');
+  assert.deepEqual(m.about(m.onWritten(m.START, '1:02.5')), {composition: undefined, from: 62.5});
+  assert.deepEqual(m.about(m.onWritten(m.START, ' 12 - 0:15,5')), {composition: undefined, from: 12, to: 15.5});
+  assert.equal(m.onWritten(m.START, 'soon'), null);
+  assert.equal(m.onWritten(m.START, '0:15-0:12'), null);
+  assert.equal(m.about(m.onWritten(m.START, '')), null);
+  assert.equal(m.about(m.onSent(m.onWritten(m.START, '3'))), null);
+  assert.equal(m.mmss(59.97), '01:00.0');
+});
+
+const scene = (id: string, seconds: number, overlays: unknown[] = []) => ({id, name: id.toUpperCase(), shots: [], overlays: [{type: 'title', text: id, at: 0, duration: seconds}, ...overlays]});
+const project = (scenes: unknown[], more = {}) => ({version: 1, title: 'T', format: {width: 1920, height: 1080, fps: 30}, scenes, ...more});
+
+function folder(main: unknown, shorts: Record<string, unknown> = {}): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-maker-panel-'));
+  fs.mkdirSync(path.join(root, 'shorts'));
+  fs.mkdirSync(path.join(root, 'src', 'animations'), {recursive: true});
+  fs.writeFileSync(path.join(root, 'project.json'), JSON.stringify(main));
+  for (const [name, data] of Object.entries(shorts)) fs.writeFileSync(path.join(root, 'shorts', `${name}.json`), JSON.stringify(data));
+  return root;
+}
+
+test('a moment says which scene of which file it is', () => {
+  const root = folder(project([scene('one', 2), scene('two', 4)], {shorts: [{id: 'cut', start: 1, end: 5}]}), {tip: project([scene('hook', 3)]), 'my tip': project([scene('hook', 3)])});
+  const at = (about: Parameters<typeof describeMoment>[1]) => describeMoment(root, about);
+  assert.deepEqual(at({from: 3.2}), {moment: '00:03.2', where: 'scene 2 "TWO", id two, 1.2 s after its start'});
+  assert.equal(at({from: 2, to: 6}).where, 'all of scene 2 "TWO", id two');
+  assert.equal(at({from: 2.5, to: 3}).where, 'scene 2 "TWO", id two, from 0.5 to 1.0 s after its start');
+  assert.equal(at({from: 1, to: 3}).where, 'from scene 1 "ONE", id one, 1.0 s after its start, to scene 2 "TWO", id two, 1.0 s after its start');
+  const scenePoint = at({composition: 'Video--2-two', from: 1, x: 0.61234, y: 0.4});
+  assert.match(scenePoint.where!, /^scene 2 "TWO", id two, 1\.0 s after its start, on the point x 0\.612, y 0\.4 /);
+  assert.equal(scenePoint.look, 'node --import tsx tools/render.ts --still 3 --mark 0.612,0.4');
+  assert.match(at({composition: 'Short-tip', from: 1, x: 0, y: 1}).look!, /--still 1 --mark 0,1 --edit shorts\/tip\.json$/);
+  assert.match(at({composition: 'Short-my-tip', from: 1, x: 0, y: 1}).look!, /--edit "shorts\/my tip\.json"$/);
+  const excerpt = at({composition: 'Short-cut', from: 2, x: 0.5, y: 0.5});
+  assert.match(excerpt.where!, /excerpt "cut".* over scene 2 "TWO", id two, 1\.0 s/);
+  assert.match(excerpt.look!, /--still 2 --mark 0\.5,0\.5 --composition Short-cut$/);
+  assert.deepEqual(at({composition: 'Gone', from: 1, to: 2}), {moment: '00:01.0–00:02.0', chosen: true});
+});
+
+test('what changed is found, to be watched', () => {
+  const before = [scene('a', 2), scene('b', 2), scene('c', 2, [{type: 'animation', name: 'Sky', at: 0, duration: 1}]), scene('d', 2), scene('e', 2)];
+  const compare = (after: unknown, {shorts = {}, sources = {}}: {shorts?: Record<string, unknown>; sources?: Record<string, string>} = {}) => {
+    const root = folder(project(before));
+    snapshot(root, 'request');
+    fs.writeFileSync(path.join(root, 'project.json'), JSON.stringify(after));
+    for (const [name, data] of Object.entries(shorts)) fs.writeFileSync(path.join(root, 'shorts', `${name}.json`), JSON.stringify(data));
+    for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(root, 'src', name), text);
+    return changes(snapshots(root).at(-1)!, root).map((s) => `${s.composition} ${s.from}-${s.to} ${s.label}`);
+  };
+  const edited = (...ids: string[]) => before.map((s) => (ids.includes(s.id) ? {...s, transition: 'fade'} : s));
+  assert.deepEqual(compare(project(before)), []);
+  assert.deepEqual(compare(project(edited('b', 'c', 'e'))), ['Video 60-180 Scenes 2–3', 'Video 240-300 5. E']);
+  assert.deepEqual(compare(project(before.filter((s) => s.id !== 'b'))), ['Video 0-120 Cut to 2. C']);
+  assert.deepEqual(compare(project(before.slice(0, 4))), ['Video 180-240 The end']);
+  assert.deepEqual(compare(project(before, {music: {file: 'x.mp3'}})), ['Video 0-300 The whole video']);
+  assert.deepEqual(compare(project(before), {sources: {'animations/Sky.tsx': 'export const Sky = () => null'}}), ['Video 120-180 3. C']);
+  assert.deepEqual(compare(project(before), {sources: {'theme.ts': 'export const colors = {}'}}), ['Video 0-300 The whole video']);
+  assert.deepEqual(compare(project(before), {shorts: {tip: project([scene('hook', 3)])}}), ['Short-tip 0-90 tip: the whole short']);
+  assert.deepEqual(compare(project(before, {shorts: [{id: 'cut', start: 1, end: 5}]})), ['Short-cut 0-120 cut: the whole short']);
+});
+
+test('an answer is compared with the copy of its own request', () => {
+  const root = folder(project([]));
+  snapshot(root, 'one');
+  const [first] = snapshots(root);
+  const stamp = (copy: string, time: number) => fs.utimesSync(path.join(copy, 'request.txt'), time, time);
+  stamp(first, 1000);
+  assert.equal(snapshotBefore(root, 999_000), undefined);
+  assert.equal(snapshotBefore(root, 1_001_000), first);
+});

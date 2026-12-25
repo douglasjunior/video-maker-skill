@@ -11,12 +11,13 @@
  *   • listens only on 127.0.0.1; every API call requires a random token generated on each run;
  *   • checks the Host and Origin headers (against other sites and DNS rebinding); limits the body size;
  *   • serves thumbnails only through a regex + validated path; strict CSP; the HTML builds everything with textContent.
- *   • the Free Motion Studio (port 3000) also listens on this computer only.
+ *   • the Free Motion Studio (port 3000) also listens on this computer only, and takes commands only from this page.
  */
 import {spawn, spawnSync, type ChildProcess, type SpawnOptions} from 'node:child_process';
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import {createRequire} from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -24,12 +25,16 @@ import {parseArgs} from 'node:util';
 
 import {WINDOWS, freemotionCommand, isInside, readJson, setupConsole} from '../tools/common';
 import {checkFiles, computeTimeline} from '../tools/timeline';
+import {type Stretch, changes} from './changes';
 import {type AgentLine, Chat, type UserLine, announcePanel, forgetPanel, openPanel} from './chat';
-import {snapshots, undo} from './history';
+import {snapshotBefore, snapshots, undo} from './history';
+import {type Moment, describeMoment, plainMoment} from './where';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 const CHAT = new Chat(ROOT);
+/** The page's side of the messages with the Studio. */
+const EMBED = createRequire(path.join(ROOT, 'package.json')).resolve('freemotion/embed');
 
 const BODY_LIMIT = 64 * 1024;
 const RE_THUMBNAIL = /^analysis\/thumbnails\/[A-Za-z0-9._-]{1,100}\/m_\d{3}\.jpg$/;
@@ -49,8 +54,8 @@ class State {
   token = randomBytes(32).toString('base64url');
   events: PanelEvent[] = [];
   studioProc: ChildProcess | null = null;
-  studioPort: number | null = null;
-  studioReady = false;
+  /** its address, once it is ready */
+  studio: string | null = null;
   render: RenderState = {active: false, done: 0, total: 0, phase: '', file: null, error: null};
   renderProc: ChildProcess | null = null;
   constructor(public port: number) {}
@@ -105,28 +110,21 @@ async function freePort(first: number): Promise<number> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function startStudio(): Promise<void> {
-  const port = await freePort(3000);
-  S.studioPort = port;
+function startStudio(): void {
   const [node, cli] = freemotionCommand(ROOT);
-  const log = fs.openSync(path.join(ROOT, 'output', 'studio.log'), 'w');
-  const proc = spawnGroup(node, [cli, 'studio', '--port', String(port), '--no-open'],
-    {cwd: ROOT, stdio: ['ignore', log, log]});
-  S.studioProc = proc;
-  proc.on('error', () => { /* reported by the wait loop below */ });
+  const logFile = path.join(ROOT, 'output', 'studio.log');
+  const log = fs.openSync(logFile, 'w');
+  const page = [`http://127.0.0.1:${S.port}`, `http://localhost:${S.port}`].flatMap((origin) => ['--embed-origin', origin]);
+  S.studioProc = spawnGroup(node, [cli, 'studio', '--port', '3000', '--no-open', ...page], {cwd: ROOT, stdio: ['ignore', log, log]});
+  S.studioProc.on('error', () => { /* reported by the wait loop below */ });
   void (async () => {
-    for (let i = 0; i < 240; i++) {
-      try {
-        const r = await fetch(`http://localhost:${port}/`, {signal: AbortSignal.timeout(2000)});
-        await r.body?.cancel();
-        S.studioReady = true;
+    while (!S.studio) {
+      await sleep(200);
+      // it takes the next port when 3000 is in use, as by the panel of another video: only its own word is right
+      S.studio = /Studio ready at (http:\/\/localhost:\d+)/.exec(fs.readFileSync(logFile, 'utf-8').replace(RE_ANSI, ''))?.[1] ?? null;
+      if (!S.studio && !alive(S.studioProc)) {
+        S.event('error', 'Free Motion Studio closed. See output/studio.log');
         return;
-      } catch {
-        if (!alive(S.studioProc)) {
-          S.event('error', 'Free Motion Studio closed. See output/studio.log');
-          return;
-        }
-        await sleep(500);
       }
     }
   })();
@@ -143,17 +141,36 @@ class ValueError extends Error {}
 
 // ------------------------------------------------------------------ chat
 
-/** The scene of a moment (mm:ss) of the video, for the agent. */
-function sceneAt(moment: string): string | undefined {
+const isShare = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1;
+
+/** The moment that comes with a request, which the page takes from the Studio. */
+function momentOf(data: unknown): Moment | null {
+  if (data === undefined || data === null) return null;
+  const {composition, from, to, x, y} = data as Record<string, unknown>;
+  const ok = typeof from === 'number' && from >= 0 && from < 1e6
+    && (to === undefined || (typeof to === 'number' && to > from && to < 1e6))
+    && ((x === undefined && y === undefined) || (isShare(x) && isShare(y)))
+    && (composition === undefined || (typeof composition === 'string' && /^[A-Za-z0-9-]{1,200}$/.test(composition)));
+  if (!ok) throw new ValueError('invalid moment');
+  return {composition, from, to, x, y} as Moment;
+}
+
+/** The project may be half-written by the agent: then the request goes with the time alone. */
+function whereIs(moment: Moment) {
   try {
-    const tl = computeTimeline(readJson(path.join(ROOT, 'project.json')));
-    const p = moment.split(':');
-    const sec = p.length === 2 ? Number(p[0]) * 60 + Number(p[1]) : Number(p[0]);
-    const q = Math.trunc(sec * tl.fps);
-    const sc = tl.scenes.find((c) => c.start <= q && q < c.start + c.frames);
-    return sc && `scene ${sc.index + 1} "${sc.scene.name}", id ${sc.scene.id}, ${(sec - sc.start / tl.fps).toFixed(1)} s after its start`;
+    return describeMoment(ROOT, moment);
   } catch {
-    return undefined; // project.json may be half-written by the agent
+    return plainMoment(moment);
+  }
+}
+
+/** What to watch after an answer. */
+function changesFor(answered: string): Stretch[] {
+  try {
+    const before = snapshotBefore(ROOT, Date.parse(answered));
+    return before ? changes(before, ROOT) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -163,8 +180,10 @@ function showUserLine(line: UserLine): void {
   if (line.kind === 'message') S.event('user', line.text, {moment: line.moment}, new Date(line.time));
 }
 
-function showAgentLine(line: AgentLine): void {
-  if (line.kind !== 'took') S.event(EVENT_OF[line.kind], line.text, {}, new Date(line.time));
+function showAgentLine(line: AgentLine, isNew = false): void {
+  if (line.kind === 'took') return;
+  const extra = isNew && line.kind === 'reply' ? {changes: changesFor(line.time)} : {};
+  S.event(EVENT_OF[line.kind], line.text, extra, new Date(line.time));
 }
 
 /** Shows the conversation so far, and then what the agent writes. */
@@ -175,7 +194,7 @@ function followChat(): void {
   lines.sort((a, b) => a.line.time.localeCompare(b.line.time)).forEach(({show}) => show());
   setInterval(() => {
     const now = CHAT.agentLines();
-    now.slice(agent.length).forEach(showAgentLine);
+    now.slice(agent.length).forEach((line) => showAgentLine(line, true));
     agent = now;
   }, 400).unref();
 }
@@ -260,12 +279,12 @@ function scenesData() {
     const badge = Math.max(0, ...live.map((t) => t.badge || 0));
     return {
       n: sc.index + 1, id: sc.scene.id, name: sc.scene.name, start: round(sc.start / fps, 2), frame: sc.start,
-      duration: round(sc.frames / fps, 2), narration: (sc.scene.narration?.text || '').trim().slice(0, 140),
+      frames: sc.frames, duration: round(sc.frames / fps, 2), narration: (sc.scene.narration?.text || '').trim().slice(0, 140),
       badge: badge ? round(badge, 1) : null, warnings: sc.warnings, shots: live.length,
     };
   });
   return {
-    title: proj.title ?? '', total: round(tl.total / fps, 2), scenes, warnings: tl.warnings, composition: 'Video',
+    title: proj.title ?? '', fps, total: round(tl.total / fps, 2), scenes, warnings: tl.warnings, composition: 'Video',
     has: {edit: tl.scenes.length > 1, clips: tl.scenes.some((sc) => sc.shots.length > 0), narration: tl.scenes.some((sc) => sc.narration !== null)},
   };
 }
@@ -289,10 +308,9 @@ function clipsData() {
 // ------------------------------------------------------------------ HTTP
 
 function securityHeaders(): Record<string, string> {
-  const studio = S.studioPort ? `http://127.0.0.1:${S.studioPort} http://localhost:${S.studioPort}` : "'none'";
   return {
     'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
-      + `object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src ${studio}`,
+      + `object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src ${S.studioProc ? 'http://localhost:*' : "'none'"}`,
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
@@ -366,6 +384,7 @@ function handleGet(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (route === '/' || route === '/index.html') return serveStatic(res, 'index.html');
   if (route.startsWith('/static/')) {
     const name = route.slice('/static/'.length);
+    if (name === 'freemotion-embed.js') return send(res, 200, CONTENT_TYPES['.js'], fs.readFileSync(EMBED));
     if (!/^[a-z0-9_-]+\.(js|css|svg|ico)$/.test(name)) return sendError(res, 404, 'not found');
     return serveStatic(res, name);
   }
@@ -375,8 +394,7 @@ function handleGet(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   try {
     if (route === '/api/state') {
       return sendJson(res, {
-        studio: S.studioPort ? `http://localhost:${S.studioPort}` : null,
-        studioReady: S.studioReady, undo: snapshots(ROOT).length, render: S.render,
+        studio: S.studio, studioOff: !S.studioProc, undo: snapshots(ROOT).length, render: S.render,
       });
     }
     if (route === '/api/events') {
@@ -416,11 +434,10 @@ async function handlePost(req: http.IncomingMessage, res: http.ServerResponse, u
   try {
     if (route === '/api/request') {
       const text = String(data.text ?? '').trim();
-      let moment: string | null = String(data.moment ?? '').trim() || null;
-      if (moment && !/^\d{1,3}(:\d{1,2}(\.\d+)?)?$/.test(moment)) moment = null;
+      const moment = momentOf(data.moment);
       if (!text) return sendError(res, 400, 'empty request');
       if (text.length > 8000) return sendError(res, 413, 'request too long');
-      const line = CHAT.ask(text, moment ?? undefined, moment ? sceneAt(moment) : undefined);
+      const line = CHAT.ask(text, moment ? whereIs(moment) : {});
       showUserLine(line);
       return sendJson(res, {ok: true});
     }
@@ -507,7 +524,7 @@ Security:
   • listens only on 127.0.0.1; every API call requires a random token generated on each run;
   • checks the Host and Origin headers (against other sites and DNS rebinding); limits the body size;
   • serves thumbnails only through a regex + validated path; strict CSP; the HTML builds everything with textContent.
-  • the Free Motion Studio (port 3000) also listens on this computer only.
+  • the Free Motion Studio (port 3000) also listens on this computer only, and takes commands only from this page.
 
 options:
   -h, --help     show this help message and exit
@@ -554,7 +571,7 @@ async function main(): Promise<void> {
   S = new State(port);
   if (values.token) S.token = values.token;
   fs.mkdirSync(path.join(ROOT, 'output'), {recursive: true});
-  if (!values['no-studio']) await startStudio();
+  if (!values['no-studio']) startStudio();
   process.on('exit', shutdown);
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => process.exit(0));
 

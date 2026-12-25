@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
+import {createRequire} from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -186,21 +187,21 @@ await step('publication data', () => {
   assert.match(tool('publish_youtube', ['--check']), /^OK/m);
 });
 
+const start = (...args) => {
+  const child = spawn(process.execPath, ['--import', 'tsx', ...args], {cwd: PROJECT, env});
+  const out = {child, text: '', ended: new Promise((resolve) => child.once('close', resolve))};
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => (out.text += d));
+  return out;
+};
+const until = async (what, condition) => {
+  for (let i = 0; i < 150; i++) {
+    const value = await condition();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.fail(`${what} did not happen`);
+};
 await step('the chat of the panel', async () => {
-  const start = (...args) => {
-    const child = spawn(process.execPath, ['--import', 'tsx', ...args], {cwd: PROJECT, env});
-    const out = {child, text: '', ended: new Promise((resolve) => child.once('close', resolve))};
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => (out.text += d));
-    return out;
-  };
-  const until = async (what, condition) => {
-    for (let i = 0; i < 150; i++) {
-      const value = await condition();
-      if (value) return value;
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-    assert.fail(`${what} did not happen`);
-  };
   const panel = start('panel/server.ts', '--no-browser', '--no-studio', '--port', '3990');
   try {
     const agent = start('tools/chat.ts', 'wait', '--name', 'Tester'); // together with the panel, on purpose
@@ -211,9 +212,9 @@ await step('the chat of the panel', async () => {
     };
     const events = () => call('/api/events?since=0');
     await until('listening', async () => (await events()).chat.status === 'listening');
-    await call('/api/request', {text: 'A "title" with `code` and $HOME', moment: '0:01'});
+    await call('/api/request', {text: 'A "title" with `code` and $HOME', moment: {from: 1}});
     assert.equal(await agent.ended, 0, `chat.ts wait ended badly: ${agent.text}`);
-    assert.match(agent.text, /about the moment 0:01 \(scene 1 "Opening"[^]*A "title" with `code` and \$HOME/);
+    assert.match(agent.text, /with the video at 00:01\.0 \(scene 1 "Opening"[^]*A "title" with `code` and \$HOME/);
     assert.equal((await call('/api/undo', {})).status, 409, 'no Undo in the middle of the work');
     await call('/api/request', {text: 'one more thing'});
     assert.match(tool('chat', ['say', 'On it']), /one more thing/);
@@ -235,6 +236,64 @@ await step('the chat of the panel', async () => {
     assert.equal(await last.ended, 0, `chat.ts wait ended badly: ${last.text}`);
     assert.match(last.text, /THE PANEL IS CLOSED/);
   } finally {
+    panel.child.kill();
+  }
+});
+
+await step('the panel follows the video and controls it', async () => {
+  const {chromium} = createRequire(file('package.json'))('playwright-core');
+  const executablePath = /ready: (.+)/.exec(tool('render', ['--prepare-browser']))[1].trim();
+  const panel = start('panel/server.ts', '--no-browser', '--port', '3995');
+  const browser = await chromium.launch({executablePath});
+  try {
+    const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+    await page.goto((await until('opening the panel', () => /http:\/\/\S+#t=\S+/.exec(panel.text)))[0]);
+    await page.waitForSelector('#btPick:not([hidden])', {timeout: 60000});
+    const moment = (expected) => page.waitForFunction((text) => new RegExp(text).test(document.querySelector('#moment').value), expected);
+    const ask = async (text) => {
+      await page.fill('#text', text);
+      await page.click('#btSend');
+      return tool('chat', ['wait', '--timeout', '20']);
+    };
+    await moment('^00:00\\.0$');
+    await page.click('#tab-scenes');
+    await page.click('.scene-bt >> nth=1');
+    await moment('^00:0.+–');
+    assert.match(await ask('shorter'), /request about 00:0.+–.+ \(all of scene 2 "Compare", id compare\)\nshorter/);
+
+    const project = read('project.json');
+    project.scenes[0].overlays[0].text = 'What *changed*';
+    write('project.json', project);
+    tool('chat', ['reply', 'Done.']);
+    await page.waitForSelector('.changes');
+    assert.match(await page.textContent('.changes'), /1\. Opening/);
+    await page.click('.changes .chip'); // goes to the first scene, and plays it
+    await moment('^00:00');
+    await moment('^00:01');
+    await page.click('#btPick');
+    const layer = page.frameLocator('#studio').locator('[data-freemotion-pick]');
+    const {width, height} = await layer.boundingBox();
+    await layer.click({position: {x: width / 4, y: height / 2}});
+    await page.waitForFunction(() => /point/.test(document.querySelector('#momentHint').textContent));
+    const request = await ask('bigger');
+    assert.match(request, /request about 00:0\d\.\d ◎ \(scene 1 "Opening"/);
+    assert.match(request, /render\.ts --still \S+ --mark \S+\)/);
+    const [, still, x, y] = /render\.ts (--still \S+ --mark ([\d.]+),([\d.]+))\)/.exec(request);
+    assert.ok(Math.abs(x - 0.25) < 0.01 && Math.abs(y - 0.5) < 0.01, `the point is not where the click was: ${still}`); // a click lands on a whole pixel
+    assert.match(tool('render', [...still.split(' '), ...gl]), /-mark\.png/);
+
+    // an error is told only when nobody is working on it
+    const valid = fs.readFileSync(file('project.json'));
+    fs.writeFileSync(file('project.json'), '{ broken');
+    tool('chat', ['reply', 'Oops.']);
+    await page.waitForSelector('#problem:not([hidden])');
+    await page.click('#btFix');
+    assert.match(tool('chat', ['wait', '--timeout', '20']), /Fix the error that the Studio shows/);
+    fs.writeFileSync(file('project.json'), valid);
+    tool('chat', ['reply', 'Fixed.']);
+    await page.waitForSelector('#problem', {state: 'hidden'});
+  } finally {
+    await browser.close();
     panel.child.kill();
   }
 });

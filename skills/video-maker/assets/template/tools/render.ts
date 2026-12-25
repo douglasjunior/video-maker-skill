@@ -40,7 +40,7 @@ import {type MixOptions, mixAudio} from './mix';
 
 const GL_CHOICES = ['angle', 'swangle', 'egl', 'swiftshader', 'vulkan'];
 const HELP = `usage: render.ts [-h] [--edit FILE] [--fast] [--segment START END] [--composition ID] [--output OUTPUT]
-                 [--still TIME [TIME ...]]
+                 [--still TIME [TIME ...] [--mark X,Y]]
                  [--no-cache] [--gl {${GL_CHOICES.join(',')}}] [--browser BROWSER] [--concurrency N]
                  [--prepare-browser] [--download]
 
@@ -51,6 +51,7 @@ renders everything.
   node --import tsx tools/render.ts --fast               # draft: half resolution, CRF 28
   node --import tsx tools/render.ts --segment 1:20 1:45  # only a stretch (s or mm:ss)
   node --import tsx tools/render.ts --still 0:12 0:14.5  # images of these moments, output/stills/ (seconds, instead of a draft)
+  node --import tsx tools/render.ts --still 0:12 --mark 0.62,0.4     # with a cross on that point of the picture (0 to 1)
   node --import tsx tools/render.ts --edit shorts/battery.json       # a native short
   node --import tsx tools/render.ts --composition Short-result       # an excerpt from project.json → "shorts"
   node --import tsx tools/render.ts --prepare-browser --download     # first time, with authorization (~100 MB)
@@ -256,6 +257,18 @@ function chooseBrowser(root: string, explicit: string | undefined, download: boo
   return installHeadlessShell(root);
 }
 
+/** Open in the middle, to leave the point in sight. */
+function drawCross(image: string, x: number, y: number): void {
+  const arms = [[-60, -3, 42, 6], [18, -3, 42, 6], [-3, -60, 6, 42], [-3, 18, 6, 42]]
+    .flatMap(([dx, dy, w, h]) => [[-3, 'black'], [0, 'magenta']].map(([border, color]) => {
+      const b = Number(border);
+      return `drawbox=x=iw*${x}+${dx + b}:y=ih*${y}+${dy + b}:w=${w - 2 * b}:h=${h - 2 * b}:color=${color}:t=fill`;
+    }));
+  const marked = image.replace(/\.png$/, '.tmp.png');
+  run([requireFfmpeg().ffmpeg, '-v', 'error', '-y', '-i', image, '-vf', arms.join(','), '-frames:v', '1', '-update', '1', marked]);
+  fs.renameSync(marked, image);
+}
+
 async function main(): Promise<void> {
   setupConsole();
   const still = takeMulti(process.argv.slice(2), '--still');
@@ -272,6 +285,7 @@ async function main(): Promise<void> {
       'prepare-browser': {type: 'boolean'},
       download: {type: 'boolean'},
       concurrency: {type: 'string'},
+      mark: {type: 'string'},
     },
     segment.rest,
   );
@@ -301,14 +315,18 @@ async function main(): Promise<void> {
 
   if (still.values) {
     if (!still.values.length) fail('--still: say at least one time', 2);
-    if (wanted) fail('--still works on the whole edit, not on an excerpt');
+    const mark = a.mark?.split(',').map(Number);
+    if (mark && !(mark.length === 2 && mark.every((n) => n >= 0 && n <= 1))) fail('--mark: use X,Y, from 0 to 1 (0.5,0.5 is the center)', 2);
+    const id = compositionId(excerpt?.id ?? edit);
+    const total = excerpt ? Math.max(1, roundHalf((excerpt.end - excerpt.start) * fps)) : timeline.total;
     for (const value of still.values) {
-      const frame = Math.min(timeline.total - 1, Math.max(0, roundHalf(parseTime(value) * fps)));
-      const image = path.join(root, 'output', 'stills', `${compositionId(edit).toLowerCase()}-${value.replace(/[^\d.]+/g, '_')}.png`);
+      const frame = Math.min(total - 1, Math.max(0, roundHalf(parseTime(value) * fps)));
+      const image = path.join(root, 'output', 'stills', `${id.toLowerCase()}-${value.replace(/[^\d.]+/g, '_')}${mark ? '-mark' : ''}.png`);
       fs.mkdirSync(path.dirname(image), {recursive: true});
-      const args = [...freemotionCommand(root), 'render', compositionId(edit), '--frame', String(frame), '--output', image, '--no-download', '--browser-executable', browser];
+      const args = [...freemotionCommand(root), 'render', id, '--frame', String(frame), '--output', image, '--no-download', '--browser-executable', browser];
       const r = run([...args, ...(a.gl ? ['--gl', a.gl] : [])], {cwd: root, check: false});
       if (r.code !== 0) fail(renderError(r.stderr || r.stdout));
+      if (mark) drawCross(image, mark[0], mark[1]);
       console.log(path.relative(process.cwd(), image));
     }
     return;
