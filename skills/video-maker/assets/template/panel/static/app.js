@@ -94,7 +94,7 @@ import * as moments from '/static/moment.js';
     const box = el('div', `msg msg-${ev.type}`);
     if (ev.type === 'user' && ev.moment) box.appendChild(el('span', 'msg-moment', `at ${ev.moment}`));
     box.appendChild(el('div', 'msg-text', ev.text));
-    if (ev.type === 'reply' || ev.type === 'user') document.querySelectorAll('.changes').forEach((old) => old.remove()); // their times are old
+    if (ev.type === 'reply' || ev.type === 'user' || ev.undo) document.querySelectorAll('.changes').forEach((old) => old.remove()); // their times are old
     if (ev.changes?.length && studio) box.appendChild(showChanges(ev.changes));
     conversation.appendChild(box);
     scrollDown();
@@ -264,14 +264,21 @@ import * as moments from '/static/moment.js';
   }
 
   function connect(iframe, origin) {
+    iframe.addEventListener('load', () => {
+      connected = false;
+      showFocus();
+    });
     studio = connectStudio(iframe, {
       origin,
-      onReady: () => {
+      onState: (state) => {
+        const seek = moments.pendingSeek(focus, state);
         connected = true;
-        showFocus();
+        setFocus(moments.onState(focus, state));
+        if (seek) seekTo(seek);
       },
-      onState: (state) => setFocus(moments.onState(focus, state)),
-      onFrame: (frame) => setFocus(moments.onFrame(focus, frame)),
+      onFrame: (frame) => {
+        if (connected) setFocus(moments.onFrame(focus, frame));
+      },
       onError: (error) => {
         problem = error;
         showProblem();
@@ -279,27 +286,29 @@ import * as moments from '/static/moment.js';
     });
   }
 
-  function showScene({composition, fps}, {frame, frames}) {
-    const range = {from: frame, to: frame + frames};
-    if (!connected) return setFocus({...focus, fps, kind: 'range', range});
+  function seekTo({frame, composition, range}) {
     return command(async () => {
       await studio.seek(frame, composition);
-      await studio.set({range});
+      if (range !== undefined) await studio.set({range});
     });
   }
 
+  function showScene({composition, fps}, {frame, frames}) {
+    const range = {from: frame, to: frame + frames};
+    if (!connected) return setFocus(moments.queueScene(focus, {composition, fps}, range));
+    return seekTo({frame, composition, range});
+  }
+
   field.addEventListener('change', () => {
-    const next = moments.onWritten(focus, field.value);
+    const next = moments.onWritten(focus, field.value, !connected);
     if (!next) {
       field.value = moments.fieldText(focus);
       return;
     }
     setFocus(next);
     if (!connected || next.kind === 'none') return;
-    command(async () => {
-      await studio.seek(next.kind === 'range' ? next.range.from : next.frame);
-      if (next.kind === 'range') await studio.set({range: next.range});
-    });
+    if (next.kind === 'range') seekTo({frame: next.range.from, range: next.range});
+    else seekTo({frame: next.frame});
   });
   field.addEventListener('blur', showFocus);
   $('btClearMoment').addEventListener('click', () => setFocus(moments.clear(focus)));
@@ -320,17 +329,21 @@ import * as moments from '/static/moment.js';
     }
   });
 
+  const problemFile = (error) => error.kind === 'build' ? error.file : undefined;
   /** While the agent works, a file that is half-written is not a problem to tell. */
   function showProblem() {
     const isOn = problem !== null && agentStatus !== 'working';
     $('problem').hidden = !isOn;
-    if (isOn) $('problemText').textContent = `The video has an error: ${problem.message.trim().split('\n')[0].slice(0, 300)}`;
+    if (isOn) {
+      const file = problemFile(problem);
+      $('problemText').textContent = `The video has an error${file ? ` in ${file}` : ''}: ${problem.message.trim().split('\n')[0].slice(0, 300)}`;
+    }
   }
   $('btFix').addEventListener('click', () => {
     if (!problem) return;
     const {kind, compositionId, message, stack} = problem;
     const trace = (stack ?? '').split('\n').filter((line) => /^\s*at /.test(line) && !line.includes('node_modules')).slice(0, 5).join('\n');
-    ask(`Fix the error that the Studio shows (${[kind, compositionId].filter(Boolean).join(', ')}):\n${message.slice(0, 3000)}\n${trace}`.trim(), null);
+    ask(`Fix the error that the Studio shows (${[kind, compositionId, problemFile(problem)].filter(Boolean).join(', ')}):\n${message.slice(0, 3000)}\n${trace}`.trim(), null);
   });
 
   // ---------------------------------------------------------------- scenes
