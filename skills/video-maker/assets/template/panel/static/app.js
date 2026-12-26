@@ -75,6 +75,7 @@ import * as moments from '/static/moment.js';
   let lastEvent = 0;
   let stepGroup = null;
   let agentStatus = 'away';
+  const agentRow = $('agent'); // always the last one of the conversation
 
   function scrollDown() {
     conversation.scrollTop = conversation.scrollHeight;
@@ -84,7 +85,7 @@ import * as moments from '/static/moment.js';
     if (ev.type === 'step') {
       if (!stepGroup) {
         stepGroup = el('ul', 'steps');
-        conversation.appendChild(stepGroup);
+        agentRow.before(stepGroup);
       }
       stepGroup.appendChild(el('li', null, ev.text));
       scrollDown();
@@ -96,7 +97,7 @@ import * as moments from '/static/moment.js';
     box.appendChild(el('div', 'msg-text', ev.text));
     if (ev.type === 'reply' || ev.type === 'user' || ev.undo) document.querySelectorAll('.changes').forEach((old) => old.remove()); // their times are old
     if (ev.changes?.length && studio) box.appendChild(showChanges(ev.changes));
-    conversation.appendChild(box);
+    agentRow.before(box);
     scrollDown();
     if (ev.type === 'reply' || ev.type === 'system') loadScenes();
   }
@@ -119,23 +120,39 @@ import * as moments from '/static/moment.js';
 
   const CONNECT = 'Connect to the video panel';
   const minutes = (since) => Math.floor((Date.now() - since) / 60000);
+  const DOING = ['Thinking', 'Working', 'Editing', 'Cutting', 'Adjusting', 'Polishing'];
+  const DOING_FOR = 5000;
+  let busySince = null;
+
+  /** The word that changes while the agent works, and for how long it has been working. */
+  function doing(agent, started, stop) {
+    const seconds = Math.max(0, Math.floor((Date.now() - (started ?? busySince)) / 1000));
+    const word = stop ? 'Stopping' : DOING[Math.floor((Date.now() - busySince) / DOING_FOR) % DOING.length];
+    return `${word}… ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · ${agent}`;
+  }
 
   function showAgent({status, stop, agent, started, heard, pending}) {
     const working = status === 'working';
+    const busy = working || (status === 'listening' && pending > 0); // it reads what was sent in an instant
+    busySince = busy ? busySince ?? Date.now() : null;
+    const silent = working && minutes(heard) >= 5;
     let line = `${agent} is listening`;
-    if (working) {
-      line = stop ? `${agent} was asked to stop` : `${agent} is working${minutes(started) ? ` · ${minutes(started)} min` : ''}`;
-      if (minutes(heard) >= 5) line += `. No news for ${minutes(heard)} min: look at its window, it may be waiting for you`;
+    if (busy) {
+      line = stop ? `${agent} was asked to stop` : `${agent} is working`;
+      if (silent) line += `. No news for ${minutes(heard)} min: look at its window, it may be waiting for you`;
     } else if (status === 'away') {
       line = `${pending ? 'Your request is saved, but no' : 'No'} agent is listening. Say to your agent: "${CONNECT}"`;
     }
-    $('agent').dataset.status = status;
+    const atEnd = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 40;
+    agentRow.dataset.status = busy ? 'working' : status;
+    $('agentDoing').textContent = busy ? doing(agent, started, stop) : '';
     agentStatus = status;
     showProblem();
     if ($('agentText').textContent !== line) $('agentText').textContent = line;
+    $('agentText').className = busy && !silent ? 'sr' : ''; // the animated line already shows it
+    if (atEnd) scrollDown();
     $('btStop').disabled = stop || !(working || pending);
     $('btUndo').disabled = working && !stop;
-    document.body.classList.toggle('busy', working);
   }
 
   async function pullEvents() {

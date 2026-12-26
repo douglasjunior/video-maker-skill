@@ -278,7 +278,9 @@ await step('the panel follows the video and controls it', async () => {
     const ask = async (text) => {
       await page.fill('#text', text);
       await page.click('#btSend');
-      return tool('chat', ['wait', '--timeout', '20']);
+      const request = tool('chat', ['wait', '--timeout', '20']);
+      await page.waitForSelector('.msg-user + #agent[data-status="working"]:last-child'); // shown as the last message
+      return request;
     };
     await moment('^00:00\\.0$');
     await page.click('#tab-scenes');

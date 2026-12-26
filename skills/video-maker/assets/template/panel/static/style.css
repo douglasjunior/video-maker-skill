@@ -66,7 +66,7 @@ button, input, textarea { font: inherit; color: inherit; }
   flex-wrap: wrap;
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand-icon {
+.brand-icon, .agent[data-status="working"] .agent-icon {
   width: 22px; height: 22px; border-radius: 50%;
   background: radial-gradient(circle at 50% 50%, var(--bg) 0 4px, var(--weld) 5px 9px, transparent 10px),
               conic-gradient(var(--text) 0 25%, transparent 0 50%, var(--text) 0 75%, transparent 0);
@@ -138,10 +138,13 @@ button, input, textarea { font: inherit; color: inherit; }
 .heart { color: var(--alert); }
 
 /* ---------------------------------------------------------------- conversation */
-.agent { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text-2); }
-.agent-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--text-2); }
-.agent[data-status="listening"] .agent-dot { background: var(--ok); border-color: var(--ok); }
-.agent[data-status="working"] .agent-dot { background: var(--weld); border-color: var(--weld); }
+/* what the agent is doing, after the last message */
+.agent { display: flex; align-items: center; gap: 10px; padding: 4px 2px; font-size: 13px; color: var(--text-2); }
+.agent-icon { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--text-2); }
+.agent[data-status="listening"] .agent-icon { background: var(--ok); border-color: var(--ok); }
+.agent[data-status="working"] .agent-icon { border: 0; animation: turn 1.6s linear infinite; }
+.agent-doing { display: block; font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+@keyframes turn { to { transform: rotate(1turn); } }
 .conversation { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
 .msg { padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg); }
 .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -159,9 +162,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .steps { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px dotted var(--border); font-size: 13px; color: var(--text-2); }
 .steps li { padding: 1px 0; }
 .steps li::before { content: "▸ "; color: var(--copper); }
-body.busy .steps:last-child li:last-child::after { content: " …"; animation: blink 1s steps(2) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { body.busy .steps:last-child li:last-child::after { animation: none; } .progress-bar { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .agent-icon { animation: none !important; } .progress-bar { transition: none; } }
 
 .suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; max-height: 104px; overflow-y: auto; }
 .chip {
