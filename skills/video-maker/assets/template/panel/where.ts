@@ -51,10 +51,46 @@ const isExample = ({scenes}: Project): boolean =>
 
 /** What to export when the Studio shows a composition. A scene alone exports the whole edit. */
 export function exportOf(root: string, composition: string): Export | null {
-  const at = find(root, composition);
-  if (!at) return null;
-  if (at.isExcerpt) return {name: `excerpt ${at.name}`, args: ['--composition', composition], isExample: false};
+  const at = find(edits(root), composition);
+  return at && exportTarget(at, composition);
+}
+
+function exportTarget(at: OpenEdit, composition: string): Export {
+  if (at.excerpt) return {name: `excerpt ${at.name}`, args: ['--composition', composition], isExample: false};
   return {name: at.name ? `short ${at.name}` : 'main video', args: at.name ? ['--edit', at.file] : [], isExample: isExample(at.project)};
+}
+
+type OpenEdit = NonNullable<ReturnType<typeof find>>;
+
+function contentOf({file, project, excerpt, timeline, start}: OpenEdit, example: boolean, shorts: boolean, thumbnail: boolean) {
+  const end = excerpt ? start + Math.max(1, roundHalf((excerpt.end - excerpt.start) * timeline.fps)) : timeline.total;
+  const scenes = excerpt ? timeline.scenes.filter((s) => s.start < end && s.start + s.frames > start) : timeline.scenes;
+  return {
+    edit: scenes.length > 0 && !example,
+    short: file !== 'project.json' || !!excerpt,
+    shots: scenes.some((s) => s.shots.length > 0),
+    clips: scenes.some((s) => s.shots.some(({shot}) => shot.clip !== undefined)),
+    narration: scenes.some((s) => s.narration !== null),
+    music: !!project.music,
+    hook: !!excerpt?.hook || scenes.some((s) => s.overlays.some(({overlay}) => overlay.type === 'hook')),
+    wordCaptions: !!excerpt || (project.style?.captions ?? 'word') === 'word',
+    shorts,
+    thumbnail,
+  };
+}
+
+/** What is open in the Studio and what its edit already has. */
+export function openOf(root: string, composition: string) {
+  const list = edits(root);
+  const at = find(list, composition);
+  if (!at) return null;
+  const {name, isExample} = exportTarget(at, composition);
+  const shorts = list.some((e) => e.file !== 'project.json' || !!e.project.shorts?.length);
+  let thumbnail = false;
+  try {
+    thumbnail = fs.readdirSync(path.join(root, 'thumbnails'), {withFileTypes: true}).some((f) => f.isFile() && f.name.endsWith('.png'));
+  } catch { /* thumbnails are optional */ }
+  return {name, isExample, has: contentOf(at, isExample, shorts, thumbnail)};
 }
 
 /** The agent runs the command in a shell, which may be any of them: only between single quotes are $ and ` themselves. */
@@ -64,15 +100,15 @@ function quoted(file: string): string {
 }
 
 /** Where a composition starts, and in which edit: the whole edit, one of its scenes or an excerpt of the long video. */
-function find(root: string, composition: string) {
-  for (const {name, file, project} of edits(root)) {
+function find(list: Edit[], composition: string) {
+  for (const {name, file, project} of list) {
     const timeline = computeTimeline(project);
-    const at = {name, file, project, timeline, start: 0, prefix: name && `${file}, `, still: name && ` --edit ${quoted(file)}`, isExcerpt: false};
+    const at = {name, file, project, timeline, start: 0, prefix: name && `${file}, `, still: name && ` --edit ${quoted(file)}`, excerpt: undefined};
     if (composition === compositionId(name)) return at;
     const scene = timeline.scenes.find((s) => sceneCompositionId(name, s) === composition);
     if (scene) return {...at, start: scene.start};
     const excerpt = name ? undefined : project.shorts?.find((s) => compositionId(s.id) === composition);
-    if (excerpt) return {...at, name: excerpt.id, start: roundHalf(excerpt.start * timeline.fps), prefix: `the excerpt "${excerpt.id}" of project.json → "shorts", over `, still: ` --composition ${composition}`, isExcerpt: true};
+    if (excerpt) return {...at, name: excerpt.id, start: roundHalf(excerpt.start * timeline.fps), prefix: `the excerpt "${excerpt.id}" of project.json → "shorts", over `, still: ` --composition ${composition}`, excerpt};
   }
   return null;
 }
@@ -96,13 +132,13 @@ function scenesOf({fps, scenes, total}: Timeline, from: number, to?: number): st
 export function describeMoment(root: string, about: Moment): Where {
   const {composition = compositionId(''), from, to, x, y} = about;
   const plain = plainMoment(about);
-  const at = find(root, composition);
+  const at = find(edits(root), composition);
   if (!at) return plain;
   const {fps} = at.timeline;
   const frame = roundHalf(from * fps);
   const scenes = scenesOf(at.timeline, at.start + frame, to === undefined ? undefined : at.start + roundHalf(to * fps));
   if (x === undefined || y === undefined) return {...plain, where: `${at.prefix}${scenes}`};
-  const time = Number((((at.isExcerpt ? 0 : at.start) + frame) / fps).toFixed(3));
+  const time = Number((((at.excerpt ? 0 : at.start) + frame) / fps).toFixed(3));
   const point = [x, y].map((n) => Number(n.toFixed(3)));
   return {
     ...plain,

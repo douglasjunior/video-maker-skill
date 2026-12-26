@@ -16,8 +16,9 @@ the panel" means doing the loop below until the command says to stop, not openin
 1. Open the panel, and tell the user that they can write there or here.
 2. `node --import tsx tools/chat.ts wait --name "NAME"`, with the name of your product ("Claude Code", "Codex"…). The command **ends when the
    user writes**, and prints the request with [the part of the video it is about](#the-part-a-request-is-about).
-3. Do it. In something longer than a minute, `node --import tsx tools/chat.ts say 'Rendering the draft…'` now and then: it shows progress and
-   prints whatever the user wrote meanwhile, or that they asked to stop.
+3. Do it. At each step, and at least every 2 minutes, `node --import tsx tools/chat.ts say 'Rendering the draft…'`: one short line with what you are
+   doing now. It is all the user sees of your work, and it prints what they wrote meanwhile, or that they asked to stop. While you wait for a render or
+   for another agent, keep it in the background and go on with `say`.
 4. `node --import tsx tools/chat.ts reply --wait 'What changed, in 1 to 4 lines.'` answers and waits for the next one. Back to 3.
 
 How to wait depends on what your shell does when a background command ends:
