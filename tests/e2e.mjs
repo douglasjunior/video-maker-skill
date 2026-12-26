@@ -307,6 +307,15 @@ await step('the panel follows the video and controls it', async () => {
     assert.ok(Math.abs(x - 0.25) < 0.01 && Math.abs(y - 0.5) < 0.01, `the point is not where the click was: ${still}`); // a click lands on a whole pixel
     assert.match(tool('render', [...still.split(' '), ...gl]), /-mark\.png/);
 
+    // the export buttons export what is open in the Studio
+    const exportName = (name) => page.waitForFunction((text) => document.querySelector('#exportName').textContent === text, `On screen: ${name}`);
+    await exportName('main video');
+    await page.frameLocator('#studio').locator('select:has(option[value="Short-late"])').selectOption('Short-late');
+    await exportName('short late');
+    await page.click('#btDraft:not([disabled])');
+    await page.waitForFunction(() => /^(Done|Failed)/.test(document.querySelector('#progressText').textContent), null, {timeout: 120000});
+    assert.equal(await page.textContent('#progressText'), 'Done: late-late-draft.mp4');
+
     // an error is told only when nobody is working on it
     const valid = fs.readFileSync(file('project.json'));
     fs.writeFileSync(file('project.json'), '{ broken');

@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import test from 'node:test';
 import {changes} from '../../skills/video-maker/assets/template/panel/changes';
 import {snapshot, snapshotBefore, snapshots, undo} from '../../skills/video-maker/assets/template/panel/history';
-import {describeMoment} from '../../skills/video-maker/assets/template/panel/where';
+import {describeMoment, exportOf} from '../../skills/video-maker/assets/template/panel/where';
 
 type Studio = {compositionId: string; frame: number; fps: number; playing: boolean; range: {from: number; to: number} | null};
 const load = () => import('../../skills/video-maker/assets/template/panel/static/moment.js' as string);
@@ -93,6 +93,26 @@ test('a moment says which scene of which file it is', () => {
   assert.match(excerpt.where!, /excerpt "cut".* over scene 2 "TWO", id two, 1\.0 s/);
   assert.match(excerpt.look!, /--still 2 --mark 0\.5,0\.5 --composition Short-cut$/);
   assert.deepEqual(at({composition: 'Gone', from: 1, to: 2}), {moment: '00:01.0–00:02.0', chosen: true});
+});
+
+test('the video that is open in the Studio is the one to export', () => {
+  const root = folder(project([scene('one', 3)], {shorts: [{id: 'cut', start: 1, end: 2}]}), {'my tip': project([scene('hook', 3), scene('end', 2)])});
+  const main = {name: 'main video', args: [], isExample: false};
+  const short = {name: 'short my tip', args: ['--edit', 'shorts/my tip.json'], isExample: false};
+  assert.deepEqual(exportOf(root, 'Video'), main);
+  assert.deepEqual(exportOf(root, 'Video--1-one'), main, 'a scene alone exports the whole edit');
+  assert.deepEqual(exportOf(root, 'Short-my-tip'), short);
+  assert.deepEqual(exportOf(root, 'Short-my-tip--2-end'), short);
+  assert.deepEqual(exportOf(root, 'Short-cut'), {name: 'excerpt cut', args: ['--composition', 'Short-cut'], isExample: false});
+  assert.equal(exportOf(root, 'Gone'), null);
+  assert.equal(exportOf(root, ''), null);
+});
+
+test('the example of a new project is known, until it is edited', () => {
+  const example = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../skills/video-maker/assets/template/project.json'), 'utf-8'));
+  assert.equal(exportOf(folder(example), 'Video')?.isExample, true);
+  example.scenes[0].overlays[0].text = 'My video';
+  assert.equal(exportOf(folder(example), 'Video')?.isExample, false);
 });
 
 test('an excerpt uses the same rounded start frame as the composition', () => {

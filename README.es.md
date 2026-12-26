@@ -81,7 +81,7 @@ Para ser más preciso:
 
 El agente hace el cambio, te cuenta qué hizo y el video se actualiza solo. Los botones **▶** debajo de la respuesta reproducen solo lo que cambió. ¿No te gustó? Haz clic en **Undo** para deshacer.
 
-**6. Haz clic en "Export video"** para exportar. El archivo terminado aparece en la carpeta `output` de tu proyecto.
+**6. Haz clic en "Export video"** para exportar el video que está abierto en la pantalla, sea el principal o un short. El archivo terminado aparece en la carpeta `output` de tu proyecto.
 
 Para volver otro día, abre el agente en la carpeta del video y di *"conéctate al panel del video"*.
 

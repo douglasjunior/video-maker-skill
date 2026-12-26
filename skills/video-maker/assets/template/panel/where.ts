@@ -37,6 +37,26 @@ export function edits(root: string): Edit[] {
   });
 }
 
+export type Export = {
+  /** how the panel shows it */
+  name: string;
+  /** what tools/render.ts needs to export it */
+  args: string[];
+  /** still the video that comes with a new project */
+  isExample: boolean;
+};
+
+const isExample = ({scenes}: Project): boolean =>
+  scenes.length === 1 && !scenes[0].shots?.length && scenes[0].overlays?.length === 1 && 'text' in scenes[0].overlays[0] && scenes[0].overlays[0].text === 'New *project*';
+
+/** What to export when the Studio shows a composition. A scene alone exports the whole edit. */
+export function exportOf(root: string, composition: string): Export | null {
+  const at = find(root, composition);
+  if (!at) return null;
+  if (at.isExcerpt) return {name: `excerpt ${at.name}`, args: ['--composition', composition], isExample: false};
+  return {name: at.name ? `short ${at.name}` : 'main video', args: at.name ? ['--edit', at.file] : [], isExample: isExample(at.project)};
+}
+
 /** The agent runs the command in a shell, which may be any of them: only between single quotes are $ and ` themselves. */
 function quoted(file: string): string {
   if (/^[\w./-]+$/.test(file)) return file;
@@ -47,12 +67,12 @@ function quoted(file: string): string {
 function find(root: string, composition: string) {
   for (const {name, file, project} of edits(root)) {
     const timeline = computeTimeline(project);
-    const at = {timeline, start: 0, prefix: name && `${file}, `, still: name && ` --edit ${quoted(file)}`, isExcerpt: false};
+    const at = {name, file, project, timeline, start: 0, prefix: name && `${file}, `, still: name && ` --edit ${quoted(file)}`, isExcerpt: false};
     if (composition === compositionId(name)) return at;
     const scene = timeline.scenes.find((s) => sceneCompositionId(name, s) === composition);
     if (scene) return {...at, start: scene.start};
     const excerpt = name ? undefined : project.shorts?.find((s) => compositionId(s.id) === composition);
-    if (excerpt) return {...at, start: roundHalf(excerpt.start * timeline.fps), prefix: `the excerpt "${excerpt.id}" of project.json → "shorts", over `, still: ` --composition ${composition}`, isExcerpt: true};
+    if (excerpt) return {...at, name: excerpt.id, start: roundHalf(excerpt.start * timeline.fps), prefix: `the excerpt "${excerpt.id}" of project.json → "shorts", over `, still: ` --composition ${composition}`, isExcerpt: true};
   }
   return null;
 }

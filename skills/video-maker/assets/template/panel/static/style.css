@@ -76,6 +76,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .project-title:not(:empty)::before { content: "/"; margin-right: 10px; color: var(--border); }
 .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
+.export-name { color: var(--text-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24vw; }
+
 .bt {
   border: 1px solid var(--border);
   background: var(--surface-2);

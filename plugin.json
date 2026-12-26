@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "video-maker",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Your video editor and producer: edits footage, records the screen, narrates, animates, checks the result, makes Shorts and prepares the YouTube upload.",
   "author": {"name": "Douglas Nassif Roma Junior", "url": "https://github.com/douglasjunior"},
   "homepage": "https://github.com/douglasjunior/video-maker-skill",

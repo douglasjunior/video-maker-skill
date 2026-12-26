@@ -232,6 +232,10 @@ import * as moments from '/static/moment.js';
   let focus = moments.START;
   let picking = false;
   let problem = null;
+  let studioOff = false;
+  let exporting = false;
+  /** What the export buttons export: the video that is open in the Studio. */
+  let target = null;
 
   function setFocus(next) {
     focus = next;
@@ -251,6 +255,7 @@ import * as moments from '/static/moment.js';
     else if (focus.kind === 'point') hint = `About the point you clicked (${Math.round(focus.point.x * 100)}%, ${Math.round(focus.point.y * 100)}%)`;
     const other = focus.composition && focus.composition !== 'Video' && focus.kind !== 'none' ? ` · ${focus.composition}` : '';
     if ($('momentHint').textContent !== hint + other) $('momentHint').textContent = hint + other;
+    if (target?.composition !== openVideo()) loadTarget();
   }
 
   /** What the Studio refuses is told; what a reload or Esc interrupts is not. */
@@ -450,9 +455,35 @@ import * as moments from '/static/moment.js';
       addEvent({type: 'error', text: e.message});
     }
   });
+  /** The composition that the Studio shows; without a Studio, the main video. */
+  const openVideo = () => connected ? focus.composition : studioOff ? 'Video' : null;
+
+  /** Finds what the buttons export. Until the answer for the open video arrives, they wait. */
+  async function loadTarget() {
+    const composition = openVideo();
+    if (target?.composition !== composition) target = {composition};
+    showTarget();
+    if (!composition) return;
+    const found = await api(`/api/export?composition=${encodeURIComponent(composition)}`).catch(() => null);
+    if (composition !== openVideo()) return;
+    target = {composition, ...found, isConfirmed: target.isConfirmed};
+    showTarget();
+  }
+
+  function showTarget() {
+    $('exportName').textContent = target.name ? `On screen: ${target.name}` : '';
+    $('exportName').title = target.name ? `The export buttons export the ${target.name}. To export another one, open it in the Studio` : '';
+    $('btDraft').disabled = $('btFinal').disabled = exporting || !target.name;
+  }
+
   async function exportVideo(type) {
+    if (target.isExample && !target.isConfirmed) {
+      target.isConfirmed = true;
+      addEvent({type: 'system', text: 'The main video is still the example of a new project. To export another video, open it in the Studio first. To export the example, click again.'});
+      return;
+    }
     try {
-      await api('/api/export', {type});
+      await api('/api/export', {type, composition: target.composition});
       updateState();
     } catch (e) {
       addEvent({type: 'error', text: e.message});
@@ -481,8 +512,9 @@ import * as moments from '/static/moment.js';
       $('btUndo').title = s.undo ? `Restores to before the last request (${s.undo} saved)` : 'Nothing to undo';
       const r = s.render;
       const pg = $('progress');
-      $('btDraft').disabled = r.active;
-      $('btFinal').disabled = r.active;
+      exporting = r.active;
+      studioOff = s.studioOff;
+      loadTarget();
       if (r.active) {
         pg.hidden = false;
         const pct = r.total ? Math.round((r.done / r.total) * 100) : 0;
