@@ -170,6 +170,7 @@ async function renderPictures(root: string, ids: string[], folder: string, quali
   let finished = 0;
   let log = '';
   let pending = '';
+  let lowMemory = false; // said for each scene, and once is enough
   proc.stdout!.on('data', (d: Buffer) => {
     pending += d.toString('utf-8');
     const lines = pending.split(/\r?\n/);
@@ -190,7 +191,10 @@ async function renderPictures(root: string, ids: string[], folder: string, quali
   });
   proc.stderr!.on('data', (d: Buffer) => {
     const text = d.toString('utf-8');
-    if (/low on memory/i.test(text)) console.log('⚠ the machine is low on memory: the export goes on, slower. Closing other programs helps');
+    if (!lowMemory && /low on memory/i.test(text)) {
+      lowMemory = true;
+      console.log('⚠ the machine is low on memory: the export goes on, slower. Closing other programs helps');
+    }
     log += text;
   });
   const code = await new Promise<number>((resolve) => {
