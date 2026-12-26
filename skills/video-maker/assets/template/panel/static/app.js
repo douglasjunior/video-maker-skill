@@ -508,7 +508,7 @@ import * as moments from '/static/moment.js';
   }
   $('btDraft').addEventListener('click', () => exportVideo('draft'));
   $('btFinal').addEventListener('click', () => exportVideo('final'));
-  $('btCancelRender').addEventListener('click', () => api('/api/cancel-export', {}).catch(() => {}));
+  $('btCancelRender').addEventListener('click', () => api('/api/cancel-export', {}).then(updateState).catch(() => {}));
   $('btOutput').addEventListener('click', () => api('/api/open-output', {}).catch(() => {}));
 
   async function updateState() {
@@ -530,6 +530,7 @@ import * as moments from '/static/moment.js';
       const r = s.render;
       const pg = $('progress');
       exporting = r.active;
+      $('btCancelRender').title = r.active ? 'Cancel export' : 'Close';
       studioOff = s.studioOff;
       loadTarget();
       if (r.active) {
@@ -545,6 +546,8 @@ import * as moments from '/static/moment.js';
         pg.hidden = false;
         $('progressBar').style.width = '0%';
         $('progressText').textContent = 'Failed (see the conversation)';
+      } else {
+        pg.hidden = true;
       }
     } catch (e) {
       $('stageNotice').textContent = 'Panel disconnected. Was the server closed?';

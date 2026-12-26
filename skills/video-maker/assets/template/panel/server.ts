@@ -477,7 +477,8 @@ async function handlePost(req: http.IncomingMessage, res: http.ServerResponse, u
       return sendJson(res, {ok: true});
     }
     if (route === '/api/cancel-export') {
-      killTree(S.renderProc);
+      if (S.render.active) killTree(S.renderProc);
+      else Object.assign(S.render, {phase: '', file: null, error: null}); // the notice of the last one was closed
       return sendJson(res, {ok: true});
     }
     if (route === '/api/open-output') {

@@ -317,6 +317,8 @@ await step('the panel follows the video and controls it', async () => {
     await page.click('#btDraft:not([disabled])');
     await page.waitForFunction(() => /^(Done|Failed)/.test(document.querySelector('#progressText').textContent), null, {timeout: 120000});
     assert.equal(await page.textContent('#progressText'), 'Done: late-late-draft.mp4');
+    await page.click('#btCancelRender');
+    await page.waitForSelector('#progress', {state: 'hidden'});
 
     // an error is told only when nobody is working on it
     const valid = fs.readFileSync(file('project.json'));
