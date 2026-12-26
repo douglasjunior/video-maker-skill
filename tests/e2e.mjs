@@ -262,12 +262,14 @@ await step('the chat of the panel', async () => {
     assert.match(last.text, /THE PANEL IS CLOSED/);
   } finally {
     panel.child.kill();
+    await panel.ended;
   }
 });
 
 await step('the panel follows the video and controls it', async () => {
   const {chromium} = createRequire(file('package.json'))('playwright-core');
   const executablePath = /ready: (.+)/.exec(tool('render', ['--prepare-browser']))[1].trim();
+  fs.renameSync(file('.panel'), file('.panel-chat-test'));
   const panel = start('panel/server.ts', '--no-browser', '--port', '3995');
   const browser = await chromium.launch({executablePath});
   try {
@@ -275,6 +277,23 @@ await step('the panel follows the video and controls it', async () => {
     await page.goto((await until('opening the panel', () => /http:\/\/\S+#t=\S+/.exec(panel.text)))[0]);
     await page.waitForSelector('#btPick:not([hidden])', {timeout: 60000});
     const moment = (expected) => page.waitForFunction((text) => new RegExp(text).test(document.querySelector('#moment').value), expected);
+    const exportName = (name) => page.waitForFunction((text) => document.querySelector('#exportName').textContent === text, `On screen: ${name}`);
+    const composition = page.frameLocator('#studio').locator('select:has(option[value="Short-late"])');
+    const suggestions = (expected) => page.waitForFunction((labels) => {
+      const box = document.querySelector('#suggestions');
+      return !box.hidden && [...box.children].map((b) => b.textContent).join('\n') === labels.join('\n');
+    }, expected);
+    const mainSuggestions = [
+      'Make it more dynamic', 'On-screen hook at the start', 'Highlight the part at this moment',
+      'Zoom in on the detail here', 'Timelapse this segment',
+    ];
+    await suggestions(mainSuggestions);
+    await page.locator('#suggestions button').first().click();
+    assert.equal(await page.inputValue('#text'), mainSuggestions[0]);
+    await composition.selectOption('Short-late');
+    await suggestions([...mainSuggestions, 'Add a narration', 'Add music']);
+    await composition.selectOption('Video');
+    await suggestions(mainSuggestions);
     const ask = async (text) => {
       await page.fill('#text', text);
       await page.click('#btSend');
@@ -287,6 +306,7 @@ await step('the panel follows the video and controls it', async () => {
     await page.click('.scene-bt >> nth=1');
     await moment('^00:0.+–');
     assert.match(await ask('shorter'), /request about 00:0.+–.+ \(all of scene 2 "Compare", id compare\)\nshorter/);
+    await page.waitForSelector('#suggestions', {state: 'hidden'});
 
     const project = read('project.json');
     project.scenes[0].overlays[0].text = 'What *changed*';
@@ -310,9 +330,8 @@ await step('the panel follows the video and controls it', async () => {
     assert.match(tool('render', [...still.split(' '), ...gl]), /-mark\.png/);
 
     // the export buttons export what is open in the Studio
-    const exportName = (name) => page.waitForFunction((text) => document.querySelector('#exportName').textContent === text, `On screen: ${name}`);
     await exportName('main video');
-    await page.frameLocator('#studio').locator('select:has(option[value="Short-late"])').selectOption('Short-late');
+    await composition.selectOption('Short-late');
     await exportName('short late');
     await page.click('#btDraft:not([disabled])');
     await page.waitForFunction(() => /^(Done|Failed)/.test(document.querySelector('#progressText').textContent), null, {timeout: 120000});
@@ -330,6 +349,10 @@ await step('the panel follows the video and controls it', async () => {
     fs.writeFileSync(file('project.json'), valid);
     tool('chat', ['reply', 'Fixed.']);
     await page.waitForSelector('#problem', {state: 'hidden'});
+    await page.reload();
+    await page.locator('.msg-user .msg-text', {hasText: 'shorter'}).waitFor();
+    await page.waitForSelector('#btDraft:not([disabled])');
+    await page.waitForSelector('#suggestions', {state: 'hidden'});
   } finally {
     await browser.close();
     panel.child.kill();

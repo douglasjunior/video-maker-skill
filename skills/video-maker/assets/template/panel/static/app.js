@@ -73,6 +73,8 @@ import * as moments from '/static/moment.js';
   const conversation = $('conversation');
   const text = $('text');
   let lastEvent = 0;
+  let historyLoaded = false;
+  let hasRequest = false;
   let stepGroup = null;
   let agentStatus = 'away';
   const agentRow = $('agent'); // always the last one of the conversation
@@ -82,6 +84,10 @@ import * as moments from '/static/moment.js';
   }
 
   function addEvent(ev) {
+    if (ev.type === 'user' && !hasRequest) {
+      hasRequest = true;
+      showSuggestions();
+    }
     if (ev.type === 'step') {
       if (!stepGroup) {
         stepGroup = el('ul', 'steps');
@@ -162,6 +168,10 @@ import * as moments from '/static/moment.js';
         addEvent(ev);
         lastEvent = ev.n + 1;
       });
+      if (!historyLoaded) {
+        historyLoaded = true;
+        showSuggestions();
+      }
       showAgent(r.chat);
     } catch (e) {
       /* server closed: try again */
@@ -203,24 +213,24 @@ import * as moments from '/static/moment.js';
   };
   text.addEventListener('input', holdVideo);
   $('btStop').addEventListener('click', () => api('/api/stop', {}).catch(() => {}));
-  // only what makes sense for this video: `has` comes with the scenes
   const SUGGESTIONS = [
     ['Build the first cut', (has) => !has.edit],
     ['Make it more dynamic', (has) => has.edit],
-    ['On-screen hook at the start', (has) => has.edit],
+    ['On-screen hook at the start', (has) => has.edit && !has.hook],
     ['Highlight the part at this moment', (has) => has.shots],
     ['Zoom in on the detail here', (has) => has.shots],
     ['Timelapse this segment', (has) => has.clips],
-    ['Generate narration for the changed scenes', (has) => has.narration],
-    ['Word-by-word captions', (has) => has.narration],
     ['Add a narration', (has) => has.edit && !has.narration],
-    ['Add music', (has) => has.edit],
-    ['Create a 60 s Short', (has) => has.edit],
-    ['Make the thumbnail', (has) => has.edit],
+    ['Word-by-word captions', (has) => has.narration && !has.wordCaptions],
+    ['Add music', (has) => has.edit && !has.music],
+    ['Create a 60 s Short', (has) => has.edit && !has.short && !has.shorts],
+    ['Make the thumbnail', (has) => has.edit && !has.short && !has.thumbnail],
   ];
   const suggestionBox = $('suggestions');
-  function showSuggestions(has) {
-    const wanted = SUGGESTIONS.filter(([, when]) => when(has)).map(([s]) => s);
+  function showSuggestions() {
+    const has = historyLoaded && !hasRequest && target?.has;
+    const wanted = has ? SUGGESTIONS.filter(([, when]) => when(has)).map(([s]) => s) : [];
+    suggestionBox.hidden = wanted.length === 0;
     if ([...suggestionBox.children].map((b) => b.textContent).join() === wanted.join()) return;
     suggestionBox.textContent = '';
     wanted.forEach((s) => {
@@ -251,7 +261,7 @@ import * as moments from '/static/moment.js';
   let problem = null;
   let studioOff = false;
   let exporting = false;
-  /** What the export buttons export: the video that is open in the Studio. */
+  /** The video that is open in the Studio. */
   let target = null;
 
   function setFocus(next) {
@@ -377,7 +387,6 @@ import * as moments from '/static/moment.js';
       const d = await api('/api/scenes');
       $('projectTitle').textContent = d.title || '';
       document.title = `${d.title || 'Project'} · Video Maker`;
-      showSuggestions(d.has);
       const summary = $('scenesSummary');
       summary.textContent = `${d.scenes.length} scenes · ${mmss(d.total)}`;
       const list = $('sceneList');
@@ -475,15 +484,17 @@ import * as moments from '/static/moment.js';
   /** The composition that the Studio shows; without a Studio, the main video. */
   const openVideo = () => connected ? focus.composition : studioOff ? 'Video' : null;
 
-  /** Finds what the buttons export. Until the answer for the open video arrives, they wait. */
+  /** Asks about the open video. Until the answer arrives, the export buttons wait. */
   async function loadTarget() {
     const composition = openVideo();
     if (target?.composition !== composition) target = {composition};
     showTarget();
-    if (!composition) return;
-    const found = await api(`/api/export?composition=${encodeURIComponent(composition)}`).catch(() => null);
-    if (composition !== openVideo()) return;
-    target = {composition, ...found, isConfirmed: target.isConfirmed};
+    if (!composition || target.loading) return;
+    const current = target;
+    current.loading = true;
+    const found = await api(`/api/open?composition=${encodeURIComponent(composition)}`).catch(() => null);
+    if (current !== target) return;
+    target = {composition, ...found, isConfirmed: current.isConfirmed};
     showTarget();
   }
 
@@ -491,6 +502,7 @@ import * as moments from '/static/moment.js';
     $('exportName').textContent = target.name ? `On screen: ${target.name}` : '';
     $('exportName').title = target.name ? `The export buttons export the ${target.name}. To export another one, open it in the Studio` : '';
     $('btDraft').disabled = $('btFinal').disabled = exporting || !target.name;
+    showSuggestions();
   }
 
   async function exportVideo(type) {

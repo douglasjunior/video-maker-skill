@@ -28,7 +28,7 @@ import {checkFiles, computeTimeline} from '../tools/timeline';
 import {type Stretch, changes} from './changes';
 import {type AgentLine, Chat, type UserLine, announcePanel, forgetPanel, openPanel} from './chat';
 import {snapshotBefore, snapshots, undo} from './history';
-import {type Moment, describeMoment, exportOf, plainMoment} from './where';
+import {type Moment, describeMoment, exportOf, openOf, plainMoment} from './where';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
@@ -285,12 +285,6 @@ function scenesData() {
   });
   return {
     title: proj.title ?? '', fps, total: round(tl.total / fps, 2), scenes, warnings: tl.warnings, composition: 'Video',
-    has: {
-      edit: tl.scenes.length > 1,
-      shots: tl.scenes.some((sc) => sc.shots.length > 0),
-      clips: tl.scenes.some((sc) => sc.shots.some(({shot}) => shot.clip !== undefined)),
-      narration: tl.scenes.some((sc) => sc.narration !== null),
-    },
   };
 }
 
@@ -410,10 +404,7 @@ function handleGet(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       return sendJson(res, {events: S.events.slice(since), chat: {pending: pending.length, status, stop, agent, started, heard}});
     }
     if (route === '/api/scenes') return sendJson(res, scenesData());
-    if (route === '/api/export') {
-      const target = exportOf(ROOT, q.get('composition') ?? '');
-      return sendJson(res, target && {name: target.name, isExample: target.isExample});
-    }
+    if (route === '/api/open') return sendJson(res, openOf(ROOT, q.get('composition') ?? ''));
     if (route === '/api/clips') return sendJson(res, clipsData());
     if (route === '/api/thumbnail') {
       const fname = q.get('file') ?? '';
