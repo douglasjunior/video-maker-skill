@@ -18,10 +18,10 @@ test('export commands open or select a file with spaces and accents', () => {
   assert.deepEqual(exportFileCommands('darwin', file, false), [{exe: 'open', args: [file]}]);
   assert.deepEqual(exportFileCommands('darwin', file, true), [{exe: 'open', args: ['-R', file]}]);
   assert.deepEqual(exportFileCommands('win32', win, false), [
-    {exe: 'explorer.exe', args: [win], verbatim: false, success: [0, 1]},
+    {exe: 'explorer.exe', args: [`"${win}"`], success: [0, 1]},
   ]);
   assert.deepEqual(exportFileCommands('win32', win, true), [
-    {exe: 'explorer.exe', args: [`/select,"${win}"`], verbatim: true, success: [0, 1]},
+    {exe: 'explorer.exe', args: [`/select,"${win}"`], success: [0, 1]},
   ]);
   assert.deepEqual(exportFileCommands('linux', file, false), [{exe: 'xdg-open', args: [file]}]);
   assert.deepEqual(exportFileCommands('linux', file, true), [{

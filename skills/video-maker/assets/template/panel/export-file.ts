@@ -1,16 +1,12 @@
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-type Command = {exe: string; args: string[]; verbatim?: boolean; success?: number[]};
+type Command = {exe: string; args: string[]; success?: number[]};
 
 export function exportFileCommands(platform: NodeJS.Platform, file: string, reveal: boolean): Command[] {
   if (platform === 'win32') {
-    return [{
-      exe: 'explorer.exe',
-      args: [reveal ? `/select,"${file}"` : file],
-      verbatim: reveal,
-      success: [0, 1],
-    }];
+    // Quoted here and passed as is: the Explorer splits its arguments at commas, and exits with 1 when it works.
+    return [{exe: 'explorer.exe', args: [`${reveal ? '/select,' : ''}"${file}"`], success: [0, 1]}];
   }
   if (platform === 'darwin') return [{exe: 'open', args: reveal ? ['-R', file] : [file]}];
   if (!reveal) return [{exe: 'xdg-open', args: [file]}];

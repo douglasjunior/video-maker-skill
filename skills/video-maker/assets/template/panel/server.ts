@@ -265,9 +265,9 @@ async function runRender(what: string[], fast: boolean): Promise<void> {
 }
 
 async function openExport(file: string, reveal: boolean): Promise<void> {
-  for (const {exe, args, verbatim, success = [0]} of exportFileCommands(process.platform, file, reveal)) {
+  for (const {exe, args, success = [0]} of exportFileCommands(process.platform, file, reveal)) {
     const ok = await new Promise<boolean>((resolve) => {
-      const p = spawn(exe, args, {stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: verbatim});
+      const p = spawn(exe, args, {stdio: 'ignore', detached: !WINDOWS, windowsHide: true, windowsVerbatimArguments: true});
       const timeout = exe === 'xdg-open' ? setTimeout(() => { p.unref(); resolve(true); }, 2000) : undefined;
       const finish = (ok: boolean) => {
         clearTimeout(timeout);
