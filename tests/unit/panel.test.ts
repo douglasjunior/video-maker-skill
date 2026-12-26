@@ -108,11 +108,15 @@ test('the video that is open in the Studio is the one to export', () => {
   assert.equal(exportOf(root, ''), null);
 });
 
-test('the open video describes what its whole edit already has', () => {
+test('the open video describes what its edit already has', () => {
   const main = project([
-    scene('one', 2),
-    {...scene('two', 3), shots: [{clip: 'clips/two.mp4', start: 0, end: 3}], narration: {text: 'Two'}},
-  ], {music: {file: 'music/bed.mp3'}, shorts: [{id: 'cut', start: 0, end: 1, hook: 'The excerpt'}]});
+    {...scene('one', 2), shots: [null], narration: {text: '  '}},
+    {...scene('two', 3, [{type: 'hook', text: 'Two'}]), shots: [{clip: 'clips/two.mp4', start: 0, end: 3}], narration: {text: 'Two'}},
+  ], {music: {file: 'music/bed.mp3'}, style: {captions: 'none'}, shorts: [
+    {id: 'cut', start: 0, end: 2.01},
+    {id: 'own-hook', start: 0, end: 1, hook: 'The excerpt'},
+    {id: 'both', start: 1.9, end: 2.1},
+  ]});
   const tip = project([
     {...scene('still', 3, [{type: 'hook', text: 'The short'}]), shots: [{image: 'images/still.png', duration: 3}]},
   ], {style: {captions: 'sentence'}});
@@ -121,11 +125,14 @@ test('the open video describes what its whole edit already has', () => {
   fs.writeFileSync(path.join(root, 'thumbnails', 'example.html'), '');
   const has = {
     edit: true, short: false, shots: true, clips: true, narration: true, music: true,
-    hook: false, wordCaptions: true, shorts: true, thumbnail: false,
+    hook: true, wordCaptions: false, shorts: true, thumbnail: false,
   };
   assert.deepEqual(openOf(root, 'Video'), {name: 'main video', isExample: false, has});
   assert.deepEqual(openOf(root, 'Video--1-one')?.has, has);
-  assert.deepEqual(openOf(root, 'Short-cut')?.has, {...has, short: true, hook: true});
+  const cut = {...has, short: true, shots: false, clips: false, narration: false, hook: false, wordCaptions: true};
+  assert.deepEqual(openOf(root, 'Short-cut')?.has, cut);
+  assert.deepEqual(openOf(root, 'Short-own-hook')?.has, {...cut, hook: true});
+  assert.deepEqual(openOf(root, 'Short-both')?.has, {...has, short: true, wordCaptions: true});
   fs.writeFileSync(path.join(root, 'thumbnails', 'cover.png'), '');
   assert.deepEqual(openOf(root, 'Short-tip')?.has, {
     edit: true, short: true, shots: true, clips: false, narration: false, music: false,
@@ -135,6 +142,16 @@ test('the open video describes what its whole edit already has', () => {
   assert.equal(openOf(folder(project([scene('one', 2)]), {tip}), 'Video')?.has.shorts, true, 'a short file counts on its own');
   fs.writeFileSync(path.join(root, 'project.json'), '{ broken');
   assert.equal(openOf(root, 'Video'), null);
+});
+
+test('unreadable short files and thumbnails do not count', () => {
+  const root = folder(project([scene('one', 2)]));
+  fs.writeFileSync(path.join(root, 'shorts', 'unfinished.json'), '{ broken');
+  fs.writeFileSync(path.join(root, 'thumbnails'), '');
+  const open = openOf(root, 'Video');
+  assert.equal(open?.name, 'main video');
+  assert.equal(open?.has.shorts, false);
+  assert.equal(open?.has.thumbnail, false);
 });
 
 test('the example of a new project is known, until it is edited', () => {

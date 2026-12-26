@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {mmss, readJson} from '../tools/common';
 import {type Timeline, compositionId, computeTimeline, roundHalf, sceneCompositionId} from '../src/timeline';
-import type {Project, Short} from '../src/types';
+import type {Project} from '../src/types';
 
 export type Edit = {name: string; file: string; project: Project};
 /** Seconds of a composition. With `to` it is a stretch; with `x` and `y`, a point of the picture, from 0 to 1. */
@@ -24,13 +24,10 @@ export const plainMoment = ({from, to, x}: Moment): Where => ({
   ...(to === undefined && x === undefined ? {} : {chosen: true}),
 });
 
-function shortFiles(root: string): string[] {
-  const folder = path.join(root, 'shorts');
-  return fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith('.json')).sort() : [];
-}
-
 /** The main video and each file of shorts/. The agent may be writing one of them: that one is left out. */
-export function edits(root: string, shorts = shortFiles(root)): Edit[] {
+export function edits(root: string): Edit[] {
+  const folder = path.join(root, 'shorts');
+  const shorts = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith('.json')).sort() : [];
   return ['project.json', ...shorts.map((f) => `shorts/${f}`)].flatMap((file) => {
     try {
       return [{name: file === 'project.json' ? '' : path.parse(file).name, file, project: readJson<Project>(path.join(root, file))}];
@@ -58,22 +55,25 @@ export function exportOf(root: string, composition: string): Export | null {
   return at && exportTarget(at, composition);
 }
 
-function exportTarget(at: Edit & {excerpt?: Short}, composition: string): Export {
+function exportTarget(at: OpenEdit, composition: string): Export {
   if (at.excerpt) return {name: `excerpt ${at.name}`, args: ['--composition', composition], isExample: false};
   return {name: at.name ? `short ${at.name}` : 'main video', args: at.name ? ['--edit', at.file] : [], isExample: isExample(at.project)};
 }
 
-function contentOf({file, project, excerpt}: Edit & {excerpt?: Short}, example: boolean, shorts: boolean, thumbnail: boolean) {
-  const {scenes} = project;
+type OpenEdit = NonNullable<ReturnType<typeof find>>;
+
+function contentOf({file, project, excerpt, timeline, start}: OpenEdit, example: boolean, shorts: boolean, thumbnail: boolean) {
+  const end = excerpt ? start + Math.max(1, roundHalf((excerpt.end - excerpt.start) * timeline.fps)) : timeline.total;
+  const scenes = excerpt ? timeline.scenes.filter((s) => s.start < end && s.start + s.frames > start) : timeline.scenes;
   return {
     edit: scenes.length > 0 && !example,
     short: file !== 'project.json' || !!excerpt,
-    shots: scenes.some((s) => s.shots?.length > 0),
-    clips: scenes.some((s) => s.shots?.some((shot) => shot.clip !== undefined)),
-    narration: scenes.some((s) => !!s.narration),
+    shots: scenes.some((s) => s.shots.length > 0),
+    clips: scenes.some((s) => s.shots.some(({shot}) => shot.clip !== undefined)),
+    narration: scenes.some((s) => s.narration !== null),
     music: !!project.music,
-    hook: !!excerpt?.hook || scenes.some((s) => s.overlays?.some((o) => o.type === 'hook')),
-    wordCaptions: (project.style?.captions ?? 'word') === 'word',
+    hook: !!excerpt?.hook || scenes.some((s) => s.overlays.some(({overlay}) => overlay.type === 'hook')),
+    wordCaptions: !!excerpt || (project.style?.captions ?? 'word') === 'word',
     shorts,
     thumbnail,
   };
@@ -81,14 +81,15 @@ function contentOf({file, project, excerpt}: Edit & {excerpt?: Short}, example: 
 
 /** What is open in the Studio and what its edit already has. */
 export function openOf(root: string, composition: string) {
-  const files = shortFiles(root);
-  const list = edits(root, files);
+  const list = edits(root);
   const at = find(list, composition);
   if (!at) return null;
   const {name, isExample} = exportTarget(at, composition);
-  const shorts = files.length > 0 || !!list.find((e) => e.file === 'project.json')?.project.shorts?.length;
-  const folder = path.join(root, 'thumbnails');
-  const thumbnail = fs.existsSync(folder) && fs.readdirSync(folder, {withFileTypes: true}).some((f) => f.isFile() && f.name.endsWith('.png'));
+  const shorts = list.some((e) => e.file !== 'project.json' || !!e.project.shorts?.length);
+  let thumbnail = false;
+  try {
+    thumbnail = fs.readdirSync(path.join(root, 'thumbnails'), {withFileTypes: true}).some((f) => f.isFile() && f.name.endsWith('.png'));
+  } catch { /* thumbnails are optional */ }
   return {name, isExample, has: contentOf(at, isExample, shorts, thumbnail)};
 }
 

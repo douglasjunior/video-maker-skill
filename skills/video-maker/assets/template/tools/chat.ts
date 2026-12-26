@@ -41,6 +41,12 @@ function describe(requests: Request[]): string {
 
 const answerWith = (timeout: number) => `Then tell the user what changed, and wait for the next request, with: ${command("reply --wait 'WHAT CHANGED'", timeout)}`;
 
+const requestDetails = (requests: Request[], timeout: number) => [
+  describe(requests),
+  `At each step, and at least every 2 minutes, tell the user what you are doing: ${command("say 'WHAT YOU ARE DOING'", 0)}`,
+  answerWith(timeout),
+].join('\n');
+
 async function wait(root: string, chat: Chat, name: string, timeout: number): Promise<string> {
   const id = randomUUID();
   const started = Date.now();
@@ -50,7 +56,7 @@ async function wait(root: string, chat: Chat, name: string, timeout: number): Pr
   }
   const unanswered = chat.state().working;
   if (unanswered.length) {
-    return `THIS REQUEST OF THE USER IS STILL WITHOUT AN ANSWER. Finish it if it is not done:\n${describe(unanswered)}\n${answerWith(timeout)}`;
+    return `THIS REQUEST OF THE USER IS STILL WITHOUT AN ANSWER. Finish it if it is not done:\n${requestDetails(unanswered, timeout)}`;
   }
   let beat = 0;
   for (;;) {
@@ -63,7 +69,7 @@ async function wait(root: string, chat: Chat, name: string, timeout: number): Pr
       chat.leave(id);
       const requests = chat.take(name);
       snapshot(root, requests.map((r) => r.text).join('\n'));
-      return `NEW REQUEST, written by the user in the panel. Do it now:\n${describe(requests)}\nAt each step, and at least every 2 minutes, tell the user what you are doing: ${command("say 'WHAT YOU ARE DOING'", 0)}\n${answerWith(timeout)}`;
+      return `NEW REQUEST, written by the user in the panel. Do it now:\n${requestDetails(requests, timeout)}`;
     }
     const panel = openPanel(root);
     if (!panel) {
