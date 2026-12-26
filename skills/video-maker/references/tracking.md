@@ -33,7 +33,7 @@ comes back. Record with: whole body/hands in frame, good light, no other people 
 ## 2. Use it in project.json
 
 The tracking applies to the shots of the scene whose clip was tracked — the drawing follows even with a slow zoom,
-a vertical clip with blurred background or speed-up (the math uses the same transform as the shot).
+a vertical clip with blurred background or speed-up (the math uses the same transform as the shot). Image shots interrupt tracking, including trails and hand effects.
 
 ```json
 {"type": "skeleton", "style": "neon", "dim": 0.35, "at": 0}

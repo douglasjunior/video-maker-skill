@@ -1,5 +1,6 @@
 import React from 'react';
-import {AbsoluteFill, Easing, Freeze, Img, Video, interpolate, staticFile, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {AbsoluteFill, Freeze, Img, Video, interpolate, staticFile, useCurrentFrame, useVideoConfig} from 'freemotion';
+import {framingAtFrame} from '../framing';
 import type {ShotCalc} from '../timeline';
 import {DUCK_RAMP, badgeText, duckedVolume} from '../timeline';
 import {useVisual} from '../context';
@@ -22,34 +23,21 @@ type MediaProps = {
   noBackground?: boolean;
 };
 
-/** Slow-zoom scale at a frame of the shot (also used by tracking to glue the drawing to the body). */
-export function zoomAtFrame(sc: ShotCalc, frame: number): number {
-  const t = sc.shot;
-  const total = sc.frozen ? sc.frozenFrame + 1 : sc.frames;
-  const prog = interpolate(frame, [0, Math.max(1, total - 1)], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: Easing.inOut(Easing.quad),
-  });
-  return interpolate(prog, [0, 1], [t.zoom?.from ?? 1, t.zoom?.to ?? t.zoom?.from ?? 1]);
-}
-
-/** Video with slow zoom + focus point, fit, rotation and mirror. */
+/** Shot media with animated framing. */
 export const FramedMedia: React.FC<MediaProps> = ({sc, src, transparent, offset = 0, initialCut, muted, noBackground, narration}) => {
   const frame = useCurrentFrame() + offset;
   const {fps} = useVideoConfig();
   const t = sc.shot;
-  const z = zoomAtFrame(sc, frame);
-  const [fx, fy] = t.zoom?.focus ?? [0.5, 0.5];
-  const rot = (((t.rotation ?? 0) % 360) + 360) % 360;
-  const sideways = rot === 90 || rot === 270;
-  const objectFit = t.fit === 'contain' ? 'contain' : 'cover';
+  const {scale, focus, rotation, sideways, mirror, objectFit, objectPosition} = framingAtFrame(sc, frame);
+  const percent = ([x, y]: [number, number]) => `${x * 100}% ${y * 100}%`;
   const spoken: [number, number][] = narration ? [[narration.from - sc.from, narration.from - sc.from + narration.frames]] : [];
   const volume = muted || sc.frozen ? 0 : duckedVolume(frame, spoken, fps, sc.volume, sc.volumeUnderSpeech, DUCK_RAMP);
-  const file = staticFile(src ?? t.clip);
+  const file = staticFile(t.image === undefined ? src ?? t.clip : t.image);
   const trim = initialCut ?? sc.initialCut;
 
-  const video = (style: React.CSSProperties, background: boolean) => (
+  const media = (style: React.CSSProperties, background: boolean) => t.image !== undefined ? (
+    <Img src={file} style={style} />
+  ) : (
     <Video
       src={file}
       trimBefore={trim > 0 ? trim : undefined}
@@ -60,32 +48,32 @@ export const FramedMedia: React.FC<MediaProps> = ({sc, src, transparent, offset 
     />
   );
 
-  // a 90/270 rotation swaps the width and height of the video box
+  // a 90/270 rotation swaps the width and height of the media box
   const box: React.CSSProperties = {
     position: 'absolute',
     left: '50%',
     top: '50%',
     width: sideways ? 'var(--h)' : '100%',
     height: sideways ? 'var(--w)' : '100%',
-    transform: `translate(-50%, -50%)${rot ? ` rotate(${rot}deg)` : ''}`,
+    transform: `translate(-50%, -50%)${rotation ? ` rotate(${rotation}deg)` : ''}`,
   };
 
   return (
     <AbsoluteFill style={{overflow: 'hidden'}}>
       <AbsoluteFill
         style={{
-          transform: `scale(${z})${t.mirror ? ' scaleX(-1)' : ''}`,
-          transformOrigin: `${fx * 100}% ${fy * 100}%`,
+          transform: `scale(${scale})`,
+          transformOrigin: percent(focus),
         }}
       >
-        {objectFit === 'contain' && !noBackground && !transparent ? (
-          <AbsoluteFill style={{filter: 'blur(38px) brightness(0.55) saturate(1.1)', transform: 'scale(1.15)'}}>
-            {video({width: '100%', height: '100%', objectFit: 'cover'}, true)}
-          </AbsoluteFill>
-        ) : null}
-        <AbsoluteFill>
+        <AbsoluteFill style={{transform: mirror ? 'scaleX(-1)' : undefined, transformOrigin: 'center'}}>
+          {objectFit === 'contain' && !noBackground && !transparent ? (
+            <AbsoluteFill style={{filter: 'blur(38px) brightness(0.55) saturate(1.1)', transform: 'scale(1.15)'}}>
+              {media({width: '100%', height: '100%', objectFit: 'cover'}, true)}
+            </AbsoluteFill>
+          ) : null}
           <div style={box}>
-            {video({width: '100%', height: '100%', objectFit}, false)}
+            {media({width: '100%', height: '100%', objectFit, objectPosition: percent(objectPosition)}, false)}
           </div>
         </AbsoluteFill>
       </AbsoluteFill>
@@ -100,7 +88,7 @@ export const Shot: React.FC<{sc: ShotCalc; narration?: {from: number; frames: nu
   const vars = {'--w': `${width}px`, '--h': `${height}px`} as React.CSSProperties;
 
   let content: React.ReactNode;
-  if (t.replaceBackground && t.cutout) {
+  if (t.clip && t.replaceBackground && t.cutout) {
     const isColor = t.replaceBackground.startsWith('#');
     // the original video only provides the audio: its picture is hidden behind the new background
     content = (

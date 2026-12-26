@@ -78,3 +78,66 @@ test('a text that nobody can read, or drawn over another, is a warning', () => {
   assert.match(warnings({...info, at: 1, duration: 4}, {...info, at: 3, duration: 4}), /overlay 2 \(infoText\) is drawn over overlay 1/);
   assert.equal(warnings({...info, at: 1, duration: 2}, {...info, at: 3, duration: 2}, {...info, at: 1, duration: 2, side: 'right'}), '');
 });
+
+const image = {image: 'images/diagram.png', duration: 2};
+const clip = {clip: 'clips/demo.mp4', start: 3, end: 5};
+
+test('an image contributes its natural length alongside a clip', () => {
+  const tl = computeTimeline({...project({shots: [image, clip]}), originalAudio: 1});
+  const [scene] = tl.scenes;
+  assert.equal(scene.frames, 4 * FPS);
+  assert.deepEqual(scene.shots.map(({from, frames, initialCut, rate, badge, volume}) => [from, frames, initialCut, rate, badge, volume]),
+    [[0, 60, 0, 1, null, 0], [60, 60, 90, 1, null, 1]]);
+  assert.deepEqual(scene.warnings, []);
+});
+
+test('the speedup factor shortens images without clip playback settings or warnings', () => {
+  const narration = {...spoken('one', 1), padBefore: 0, padAfter: 0};
+  const [scene] = computeTimeline(project({shots: [{...image, duration: 10}], narration})).scenes;
+  assert.equal(scene.factor, 10);
+  assert.deepEqual(scene.shots.map(({frames, rate, badge}) => [frames, rate, badge]), [[30, 1, null]]);
+  assert.deepEqual(scene.warnings, []);
+
+  const [mixed] = computeTimeline(project({shots: [image, clip], narration})).scenes;
+  assert.equal(mixed.factor, 4);
+  assert.deepEqual(mixed.shots.map(({frames, rate}) => [frames, rate]), [[15, 1], [15, 4]]);
+});
+
+test('an image stretches to a word in cut mode and a clip holds its last frame', () => {
+  const narration = {...spoken('cut', 5), padBefore: 0, padAfter: 0, words: [{t: 'cut', s: 3.1, e: 4}]};
+  const [still, video] = computeTimeline(project(
+    {mode: 'cut', shots: [image, {...clip, onWord: 'cut'}], narration},
+    {mode: 'cut', shots: [clip, {...image, onWord: 'cut'}], narration},
+  )).scenes;
+  const spans = (scene: typeof still) => scene.shots.map(({from, frames, frozen, frozenFrame}) => [from, frames, frozen, frozenFrame]);
+  assert.deepEqual(spans(still), [[0, 90, false, 0], [90, 60, false, 0]]);
+  assert.deepEqual(still.warnings, []);
+  assert.deepEqual(spans(video), [[0, 60, false, 0], [60, 30, true, 59], [90, 60, false, 0]]);
+  assert.match(video.warnings.join(), /shot 1: 1 s short of the word "cut"/);
+});
+
+test('an image lasts to narration end and a clip still freezes there', () => {
+  const narration = {...spoken('one two', 3), padBefore: 0, padAfter: 0};
+  for (const mode of ['speedup', 'cut', 'free'] as const) {
+    const [still, video] = computeTimeline(project({mode, shots: [image], narration}, {mode, shots: [clip], narration})).scenes;
+    assert.deepEqual(still.shots.map(({frames, frozen}) => [frames, frozen]), [[90, false]]);
+    assert.deepEqual(still.warnings, []);
+    assert.deepEqual(video.shots.map(({frames, frozen, frozenFrame}) => [frames, frozen, frozenFrame]), [[60, false, 0], [30, true, 59]]);
+    assert.match(video.warnings.join(), /missing footage/);
+  }
+});
+
+test('invalid image shots warn with original shot numbers and usable shots still render', () => {
+  const shots = [
+    {}, {...clip, ...image}, {image: image.image}, {...image, duration: 0},
+    {...image, duration: Infinity}, {...image, duration: -1}, {...image, duration: NaN},
+    {...image, start: 5, end: 6, speed: 20, displaySpeed: 20, volume: 1, cutout: 'cutouts/person.mp4', replaceBackground: '#111'},
+  ] as unknown as Scene['shots'];
+  const [scene] = computeTimeline(project({shots, overlays: [{type: 'impactWord', text: 'Test'}]})).scenes;
+  assert.deepEqual(scene.shots.map(({index, rate, volume, badge}) => [index, rate, volume, badge]), [[7, 1, 0, null]]);
+  assert.match(scene.warnings[0], /shot 1: specify exactly one/);
+  assert.match(scene.warnings[1], /shot 2: specify exactly one/);
+  for (let i = 2; i < 7; i++) assert.match(scene.warnings[i], new RegExp(`shot ${i + 1}: image needs a positive finite duration`));
+  assert.match(scene.warnings[7], /shot 8: clip-only fields on an image: start, end, speed, displaySpeed, volume, cutout, replaceBackground/);
+  assert.match(scene.warnings[8], /has no "cutout"/);
+});

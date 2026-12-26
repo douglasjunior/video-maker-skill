@@ -28,7 +28,7 @@ node --import tsx tools/generate_narration.ts --edit shorts/battery.json
 node --import tsx tools/render.ts --edit shorts/battery.json && node --import tsx tools/check_video.ts --edit shorts/battery.json
 ```
 
-- Compose for vertical: horizontal footage with `fit: "contain"` leaves room above for the title and below for the captions; or `fill` with zoom in what matters.
+- Compose for vertical: horizontal footage with `fit: "contain"` leaves room above for the title and below for the captions; or use `fill` with `zoom.focus` to place the crop. Use `zoom.focusTo` to pan across a wide photo or clip.
   Animations stack by themselves.
 - **Safe area**: nothing important in the top 10%, in the bottom ~20% and in the right ~12%: the platform's buttons and text are there.
 - Captions are mandatory (many watch without sound), large, centered, always in the same place.
@@ -43,7 +43,7 @@ node --import tsx tools/render.ts --composition Short-result
 ```
 
 - The 16:9 picture grows to 1920 px of height and pans following the action: body tracking (if `track_body.ts` already ran), face (MediaPipe, 0.2 MB model, with
-  `--download`), motion between frames, or `--center`. The path is smoothed.
+  `--download`), motion between frames, or `--center`. Image shots use the last sampled center (initially the middle). The path is smoothed.
 - The name can't be the one of a file of `shorts/`: both would be the same composition and the same export.
 - The captions become big, 1–3 words at a time. The hook shows for ~3 s.
 - It is saved in `project.json → shorts`. Wrong crop: edit the `reframe` points (`{t, x}`) or use `--center 0.4`.

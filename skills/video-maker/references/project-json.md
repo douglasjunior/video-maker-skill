@@ -9,7 +9,7 @@ Index: [Overview](#overview) · [Root](#root) · [Scene](#scene) · [Shot](#shot
 project
 ├─ format, style, narration (defaults), music, originalAudio
 ├─ scenes[]                     ← the video's order
-│   ├─ shots[]                  ← clip segments, in sequence
+│   ├─ shots[]                  ← video clips or still images, in sequence
 │   ├─ narration {text, ...}    ← what is spoken in this scene
 │   ├─ captions[]               ← (talking-head video) words of the speech recorded in the shot
 │   └─ overlays[]               ← titles, highlights, lists, 3D, sounds…
@@ -61,13 +61,17 @@ Times are always in **seconds** (converted to frames when drawing). Media paths 
 
 ## Shot
 
+A shot uses either `clip` with `start` and `end`, or `image` with a positive finite `duration` in seconds. Put still files in `public/images/` and skip `prepare_clips.ts` for them. Trim, speed, badge, audio, cutout and background replacement fields are clip-only.
+
 | Field | Default | Description |
 |---|---|---|
 | `clip` | | `"clips/IMG_0001.mp4"` (always from public/clips or public/timelapse — never from raw/) |
-| `start`, `end` | | clip segment in s |
+| `start`, `end` | | clip segment in seconds |
+| `image` | | `"images/scene04.jpg"` |
+| `duration` | | natural duration of an image shot in seconds |
 | `speed` | 1 | 1.5–3 continuous task; 4–8 repetitive; above 8 use `speed_up.ts` |
 | `displaySpeed` | | badge number when the clip is already a timelapse (`speed_up.ts` fills it in) |
-| `zoom` | | `{from: 1, to: 1.2, focus: [x, y]}` slow zoom during the shot; x/y from 0 to 1; max 1.35 |
+| `zoom` | | `from` and `to` set the start and end scale (recommended max 1.35). `focus` defaults to `[0.5, 0.5]` and `focusTo` defaults to `focus` |
 | `fit` | `"fill"` | `"contain"` = shows everything with a blurred background (vertical clip in a 16:9 video) |
 | `rotation` | 0 | 90/180/270 if the phone recorded sideways without flagging it |
 | `mirror` | false | mirrors horizontally |
@@ -77,7 +81,15 @@ Times are always in **seconds** (converted to frames when drawing). Media paths 
 | `onWord`, `offset` | | in scenes with `mode: "cut"`: the shot enters when the narration says this word, `offset` seconds later (negative = earlier) |
 | `note` | | why this shot (helps in later edits) |
 
-The "2×" badge appears by itself when the effective speed goes above 1.5×.
+Focus coordinates run from 0 (left or top) to 1 (right or bottom) as seen on screen after rotation and mirroring. Focus sets the zoom origin and, with `"fill"`, aligns the crop even at scale 1. With `"contain"`, the image or clip stays centered in its box. `focusTo` moves the focus with the same easing as the scale.
+
+This shot pans across a wide photo from left to right in a vertical video:
+
+```json
+{"image":"images/scene04.jpg","duration":4,"zoom":{"focus":[0,0.5],"focusTo":[1,0.5]}}
+```
+
+The automatic speed badge applies to video clips.
 
 ## Narration
 
@@ -128,16 +140,16 @@ list/strip → title → hook → captions.
 
 Implemented only in `src/timeline.ts`; `tools/timeline.ts` imports it, so what the tools print is what is drawn:
 
-- **No narration**: duration = sum of the shots, each `(end − start) / speed`. Without shots either (only animations and texts), the scene ends with its last
+- **No narration**: duration = sum of the shots, using `(end − start) / speed` for clips and `duration` for images. Without shots either (only animations and texts), the scene ends with its last
   overlay (`at` + `duration`), so give every overlay a `duration`. With none, 3 s.
 - **With narration**: target = padBefore (0.4) + audio duration + padAfter (0.6) — the pads can be
   set per scene in `narration`.
-  - `speedup` (default): if the shots exceed the target, they all speed up equally until they fit.
+  - `speedup` (default): if the shots exceed the target, all shots shorten by the same factor. This raises clip playback speed.
   - `cut`: original speed; whatever exceeds the target is cut from the end. A shot with `onWord` starts on that word, and the previous one ends there.
   - `free`: uses the larger of shots and target.
-- If footage runs out, the last frame freezes (red warning in the Studio).
+- An image extends to the next word-anchored cut or the end of the scene when there is a gap. Its framing moves throughout. A clip holds its last frame and raises a warning when footage runs short.
 - Warnings: narration not generated, speed > 8× (preview stutters), zoom > 1.35, `onWord` word not
-  found, missing file, impact word without a cutout.
+  found, invalid shot media or duration, clip-only fields on an image, missing file, impact word without a cutout.
 
 ## Other edits and languages
 

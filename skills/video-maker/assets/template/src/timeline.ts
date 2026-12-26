@@ -153,20 +153,33 @@ export function computeTimeline(project: Project): Timeline {
     if (ids.has(scene.id)) warnings.push(`duplicate id "${scene.id}"`);
     ids.add(scene.id);
     const mode = scene.mode ?? 'speedup';
-    const shots = scene.shots ?? [];
-
-    const natural = shots.map((t) => {
-      const spd = t.speed && t.speed > 0 ? t.speed : 1;
-      const base = t.end - t.start;
-      return base > 0 ? base / spd : 0;
+    const shots = (scene.shots ?? []).flatMap<{shot: Shot; index: number; natural: number}>((shot, index) => {
+      const label = `shot ${index + 1}`;
+      const media = shot?.clip ?? shot?.image;
+      if (!shot || typeof shot !== 'object' || ('clip' in shot) === ('image' in shot) || typeof media !== 'string' || !media) {
+        warnings.push(`${label}: specify exactly one media path, "clip" or "image"`);
+        return [];
+      }
+      const z = Math.max(shot.zoom?.from ?? 1, shot.zoom?.to ?? 1);
+      if (z > MAX_ZOOM + 1e-9) warnings.push(`${label}: zoom ${fmt(z)} above ${fmt(MAX_ZOOM)} (image loses sharpness)`);
+      if (shot.image !== undefined) {
+        const fields = ['start', 'end', 'speed', 'displaySpeed', 'volume', 'cutout', 'replaceBackground'].filter((key) => key in shot);
+        if (fields.length) warnings.push(`${label}: clip-only fields on an image: ${fields.join(', ')}`);
+        if (!Number.isFinite(shot.duration) || shot.duration <= 0) {
+          warnings.push(`${label}: image needs a positive finite duration`);
+          return [];
+        }
+        return [{shot, index, natural: shot.duration}];
+      }
+      if (shot.replaceBackground && !shot.cutout) warnings.push(`${label}: replaceBackground needs "cutout" (run tools/cut_out_person.ts)`);
+      const base = shot.end - shot.start;
+      if (!Number.isFinite(shot.start) || !Number.isFinite(shot.end) || !Number.isFinite(base) || base <= 0) {
+        warnings.push(`${label}: end (${shot.end}) must be finite and greater than start (${shot.start})`);
+        return [];
+      }
+      return [{shot, index, natural: base / (shot.speed && shot.speed > 0 ? shot.speed : 1)}];
     });
-    shots.forEach((t, i) => {
-      if (!(t.end > t.start)) warnings.push(`shot ${i + 1}: end (${t.end}) is not greater than start (${t.start})`);
-      const z = Math.max(t.zoom?.from ?? 1, t.zoom?.to ?? 1);
-      if (z > MAX_ZOOM + 1e-9) warnings.push(`shot ${i + 1}: zoom ${fmt(z)} above ${fmt(MAX_ZOOM)} (image loses sharpness)`);
-      if (t.replaceBackground && !t.cutout) warnings.push(`shot ${i + 1}: replaceBackground needs "cutout" (run tools/cut_out_person.ts)`);
-    });
-    const sum = natural.reduce((a, b) => a + b, 0);
+    const sum = shots.reduce((a, b) => a + b.natural, 0);
 
     // ---- scene duration
     let narr: SceneCalc['narration'] = null;
@@ -222,50 +235,57 @@ export function computeTimeline(project: Project): Timeline {
 
     // ---- shots
     const calc: ShotCalc[] = [];
-    // `onWord` on a shot: the cut lands on that word; the previous shot is trimmed (or frozen) to reach it
-    const cutAt = shots.map((t, i) => {
+    // A cut on a word trims, extends, or holds the preceding shot to reach it.
+    const cutAt = shots.map(({shot: t, index}, i) => {
       if (!t.onWord || i === 0) return null;
       if (mode !== 'cut') {
-        warnings.push(`shot ${i + 1}: "onWord" only works in scenes with mode "cut"`);
+        warnings.push(`shot ${index + 1}: "onWord" only works in scenes with mode "cut"`);
         return null;
       }
       const k = findWord(words, t.onWord);
       if (k < 0) {
-        warnings.push(`shot ${i + 1}: word "${t.onWord}" not found in the speech`);
+        warnings.push(`shot ${index + 1}: word "${t.onWord}" not found in the speech`);
         return null;
       }
       return Math.max(0, words[k].s + (t.offset ?? 0) - CUT_LEAD);
     });
     let t0 = 0;
-    shots.forEach((t, i) => {
+    shots.forEach(({shot: t, index, natural}, i) => {
       const cut = cutAt[i];
       if (cut !== null) {
         const prev = calc[calc.length - 1];
-        if (cut - t0 > MISSING_IMAGE_THRESHOLD) warnings.push(`shot ${i}: ${fmt(cut - t0)} s short of the word "${t.onWord}" (last frame frozen)`);
-        if (t0 - cut > MISSING_IMAGE_THRESHOLD) warnings.push(`shot ${i + 1}: "${t.onWord}" is said ${fmt(t0 - cut)} s before the previous shots end`);
+        if (t0 - cut > MISSING_IMAGE_THRESHOLD) warnings.push(`shot ${index + 1}: "${t.onWord}" is said ${fmt(t0 - cut)} s before the previous shots end`);
         const gapFrom = prev ? prev.from + prev.frames : 0;
-        const gapFrames = roundHalf(cut * fps) - gapFrom;
-        if (prev && gapFrames > 0) calc.push({...prev, from: gapFrom, frames: gapFrames, frozen: true, frozenFrame: prev.frames - 1, badge: null, volume: 0});
+        const gapFrames = Math.min(frames, roundHalf(cut * fps)) - gapFrom;
+        if (prev?.shot.image !== undefined) {
+          prev.frames += Math.max(0, gapFrames);
+        } else {
+          if (cut - t0 > MISSING_IMAGE_THRESHOLD)
+            warnings.push(`shot ${(prev?.index ?? shots[i - 1].index) + 1}: ${fmt(cut - t0)} s short of the word "${t.onWord}" (last frame frozen)`);
+          if (prev && gapFrames > 0)
+            calc.push({...prev, from: gapFrom, frames: gapFrames, frozen: true, frozenFrame: prev.frozen ? prev.frozenFrame : prev.frames - 1, badge: null, volume: 0});
+        }
         t0 = Math.max(cut, t0);
       }
-      const d = Math.min(natural[i] / factor, Math.max(0, (cutAt[i + 1] ?? Infinity) - t0));
+      const end = Math.max(t0, Math.min(t0 + natural / factor, cutAt[i + 1] ?? Infinity));
       const from = roundHalf(t0 * fps);
-      const to = Math.min(frames, roundHalf((t0 + d) * fps));
-      t0 += d;
-      if (natural[i] <= 0 || from >= frames || to <= from) return;
-      const spd = t.speed && t.speed > 0 ? t.speed : 1;
-      const rate = spd * factor;
+      const to = Math.min(frames, roundHalf(end * fps));
+      t0 = end;
+      if (natural <= 0 || from >= frames || to <= from) return;
+      const clip = t.image === undefined ? t : null;
+      const spd = clip?.speed && clip.speed > 0 ? clip.speed : 1;
+      const rate = clip ? spd * factor : 1;
       if (rate > MAX_PREVIEW_SPEED + 1e-9)
-        warnings.push(`shot ${i + 1}: speed ${badgeText(rate)} too high for the preview — use tools/speed_up.ts`);
-      const volume = t.volume ?? (rate > 1.2 ? 0 : defaultAudio);
-      const baseBadge = t.displaySpeed ?? (rate >= 1.5 ? rate : null);
+        warnings.push(`shot ${index + 1}: speed ${badgeText(rate)} too high for the preview — use tools/speed_up.ts`);
+      const volume = clip ? clip.volume ?? (rate > 1.2 ? 0 : defaultAudio) : 0;
+      const baseBadge = clip?.displaySpeed ?? (rate >= 1.5 ? rate : null);
       calc.push({
         shot: t,
-        index: i,
+        index,
         from,
         frames: to - from,
         rate,
-        initialCut: roundHalf(t.start * fps),
+        initialCut: clip ? roundHalf(clip.start * fps) : 0,
         badge: baseBadge,
         volume,
         volumeUnderSpeech: volume * underSpeech,
@@ -280,10 +300,12 @@ export function computeTimeline(project: Project): Timeline {
     const imageEnd = last ? last.from + last.frames : 0;
     if (imageEnd < frames) {
       const missing = (frames - imageEnd) / fps;
-      if (last) {
-        calc.push({...last, from: imageEnd, frames: frames - imageEnd, frozen: true, frozenFrame: last.frames - 1, badge: null, volume: 0});
+      if (last?.shot.image !== undefined) {
+        last.frames = frames - last.from;
+      } else if (last) {
+        calc.push({...last, from: imageEnd, frames: frames - imageEnd, frozen: true, frozenFrame: last.frozen ? last.frozenFrame : last.frames - 1, badge: null, volume: 0});
         if (missing > MISSING_IMAGE_THRESHOLD) warnings.push(`missing footage: ${fmt(missing)} s with the last frame frozen`);
-      } else if (shots.length > 0 || (!hasFullVisual(scene) && text)) {
+      } else if (scene.shots?.length > 0 || (!hasFullVisual(scene) && text)) {
         warnings.push(`missing footage: ${fmt(missing)} s with no shot`);
       }
     }
@@ -327,7 +349,7 @@ export function computeTimeline(project: Project): Timeline {
       }
       if (overlay.type === 'impactWord') {
         const base = calc.find((sc) => !sc.frozen && from >= sc.from && from < sc.from + sc.frames);
-        if (base?.shot.cutout) {
+        if (base?.shot.clip && base.shot.cutout) {
           oc.cutout = {
             src: base.shot.cutout,
             initialCut: base.initialCut + roundHalf((from - base.from) * base.rate),

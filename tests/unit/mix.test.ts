@@ -5,8 +5,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import {SOUND_SECONDS, computeTimeline} from '../../skills/video-maker/assets/template/src/timeline';
-import {mixAudio} from '../../skills/video-maker/assets/template/tools/mix';
-import type {Project, Shot} from '../../skills/video-maker/assets/template/src/types';
+import {makesSound, mixAudio} from '../../skills/video-maker/assets/template/tools/mix';
+import type {ClipShot, Project} from '../../skills/video-maker/assets/template/src/types';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-maker-mix-'));
 const ffmpeg = (...args: string[]) => {
@@ -16,7 +16,7 @@ const ffmpeg = (...args: string[]) => {
 };
 
 /** When the sound starts, in seconds, in the mix of a scene with this shot. */
-async function onset(shot: Omit<Shot, 'clip'>): Promise<number> {
+async function onset(shot: Omit<ClipShot, 'clip'>): Promise<number> {
   const project = {
     version: 1, title: 'T', format: {width: 320, height: 180, fps: 30}, originalAudio: 1,
     scenes: [{id: 'a', name: 'A', mode: 'free', shots: [{clip: 'clips/late.mp4', ...shot}]}],
@@ -34,6 +34,19 @@ test('the sound of a clip keeps its place', async () => {
   near(await onset({start: 0, end: 4}), 1);
   near(await onset({start: 0.5, end: 4}), 0.5);
   near(await onset({start: 0, end: 4, speed: 0.4}), 2.5);
+});
+
+test('an image shot is silent even with original audio enabled', async () => {
+  const project: Project = {
+    version: 1, title: 'T', format: {width: 320, height: 180, fps: 30}, originalAudio: 1,
+    scenes: [{id: 'a', name: 'A', shots: [{image: 'images/photo.jpg', duration: 1}]}],
+  };
+  const timeline = computeTimeline(project);
+  assert.equal(makesSound(root, project, timeline), false);
+  const output = path.join(root, 'silent.flac');
+  const result = await mixAudio(root, project, timeline, output);
+  assert.equal(result.seconds, 1);
+  assert.match(ffmpeg('-i', output, '-af', 'silencedetect=n=-60dB:d=0.1', '-f', 'null', '-'), /silence_duration: 1\b/);
 });
 
 test('the timeline knows the real length of the library effects', () => {

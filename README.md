@@ -37,6 +37,7 @@
 | *"Cut the pauses and the mistakes from this recording of me talking."* | a clean talk, with captions, without the repeated sentences |
 | *"Make a video comparing these two apps. You record the screen."* | the agent records the screen by itself, writes the script and narrates |
 | *"Explain with animations how a heat pump works."* | drawings, charts and 3D scenes in time with the narration |
+| *"Make a video from these photos and illustrations."* | still images with pans and zooms |
 | *"Make three Shorts out of this video."* | vertical videos that make sense by themselves, for YouTube, Instagram and TikTok |
 | *"Now in Spanish."* | translated title, description, captions and, if you want, a dub |
 | *"Make the thumbnail and get the YouTube upload ready."* | thumbnail options, title, description and chapters; it uploads only after your yes |

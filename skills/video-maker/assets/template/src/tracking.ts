@@ -5,7 +5,7 @@
 import {useEffect, useState} from 'react';
 import {continueRender, delayRender, staticFile} from 'freemotion';
 import type {ShotCalc} from './timeline';
-import {zoomAtFrame} from './components/Shot';
+import {framingAtFrame} from './framing';
 
 export type Point = [number, number, number]; // normalized x, y (0..1 in the clip) and visibility/depth
 
@@ -109,7 +109,7 @@ export function contextAtFrame(
   fps: number,
 ): Context | null {
   const sc = shots.find((t) => sceneFrame >= t.from && sceneFrame < t.from + t.frames);
-  if (!sc) return null;
+  if (!sc?.shot.clip) return null;
   const r = trackings[sc.shot.clip];
   if (!r) return null;
   const local = sc.frozen ? sc.frozenFrame : sceneFrame - sc.from;
@@ -121,27 +121,8 @@ export function contextAtFrame(
 
 /** Normalized clip point → on-screen pixel (same transforms as FramedMedia). */
 export function toScreen(x: number, y: number, ctx: Context, W: number, H: number): [number, number] {
-  const t = ctx.sc.shot;
-  const cw = ctx.tracking.width;
-  const ch = ctx.tracking.height;
-  const rot = ((((t.rotation ?? 0) % 360) + 360) % 360) as 0 | 90 | 180 | 270;
-  const sideways = rot === 90 || rot === 270;
-  const bw = sideways ? H : W;
-  const bh = sideways ? W : H;
-  const s = t.fit === 'contain' ? Math.min(bw / cw, bh / ch) : Math.max(bw / cw, bh / ch);
-  const u = (x - 0.5) * cw * s;
-  const v = (y - 0.5) * ch * s;
-  const a = (rot * Math.PI) / 180;
-  let px = W / 2 + u * Math.cos(a) - v * Math.sin(a);
-  let py = H / 2 + u * Math.sin(a) + v * Math.cos(a);
-  const [fx, fy] = t.zoom?.focus ?? [0.5, 0.5];
-  const ox = fx * W;
-  const oy = fy * H;
-  if (t.mirror) px = ox - (px - ox);
-  const z = zoomAtFrame(ctx.sc, ctx.frameInShot);
-  px = ox + (px - ox) * z;
-  py = oy + (py - oy) * z;
-  return [px, py];
+  const {width, height} = ctx.tracking;
+  return framingAtFrame(ctx.sc, ctx.frameInShot).point(x, y, width, height, W, H);
 }
 
 export const distance = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);

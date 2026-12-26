@@ -30,8 +30,12 @@ type Base = {shots: ShotCalc[]; from: number; frames: number};
 function useTrackingContext(shots: ShotCalc[], from: number) {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const trackings = useTrackings(shots.map((t) => t.shot.clip));
-  const at = (back = 0) => contextAtFrame(shots, trackings, from + frame - back, fps);
+  const trackings = useTrackings(shots.flatMap(({shot}) => shot.clip ? [shot.clip] : []));
+  const current = from + frame;
+  // History for the trail and hand fallback stops at the latest still.
+  const still = shots.findLast(({shot, from}) => shot.image !== undefined && from <= current);
+  const historyStart = still ? still.from + still.frames : 0;
+  const at = (back = 0) => current - back >= historyStart ? contextAtFrame(shots, trackings, current - back, fps) : null;
   return {frame, fps, trackings, at};
 }
 
