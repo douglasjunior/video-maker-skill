@@ -63,7 +63,7 @@ async function wait(root: string, chat: Chat, name: string, timeout: number): Pr
       chat.leave(id);
       const requests = chat.take(name);
       snapshot(root, requests.map((r) => r.text).join('\n'));
-      return `NEW REQUEST, written by the user in the panel. Do it now:\n${describe(requests)}\n${answerWith(timeout)}`;
+      return `NEW REQUEST, written by the user in the panel. Do it now:\n${describe(requests)}\nAt each step, and at least every 2 minutes, tell the user what you are doing: ${command("say 'WHAT YOU ARE DOING'", 0)}\n${answerWith(timeout)}`;
     }
     const panel = openPanel(root);
     if (!panel) {
