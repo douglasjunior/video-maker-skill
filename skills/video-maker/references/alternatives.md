@@ -99,6 +99,7 @@ Without an NVIDIA GPU (Mac, regular laptop) it's not worth it: stick with RVM.
 |---|---|---|
 | WebGL (3D) | `angle` (GPU) | `--gl swangle` (CPU, always works, 2–3× slower) |
 | Render browser | Chrome Headless Shell (`--prepare-browser --download`, ~100 MB) | `--browser` pointing to an installed Chrome/Chromium |
+| Video encoder | graphics card, chosen by itself: VideoToolbox (Mac) or NVENC (NVIDIA, with an ffmpeg that includes it) | the processor, when the card can't or with `--no-gpu`: slower, for a slightly smaller file. Drafts always use it |
 | Parallel tabs | up to 4 (more was slower in tests) | fewer open by themselves when memory runs low; `--fast` for a draft |
 
 ## Phone clips

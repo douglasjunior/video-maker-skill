@@ -41,13 +41,13 @@ import {type MixOptions, mixAudio} from './mix';
 const GL_CHOICES = ['angle', 'swangle', 'egl', 'swiftshader', 'vulkan'];
 const HELP = `usage: render.ts [-h] [--edit FILE] [--fast] [--segment START END] [--composition ID] [--output OUTPUT]
                  [--still TIME [TIME ...] [--mark X,Y]]
-                 [--no-cache] [--gl {${GL_CHOICES.join(',')}}] [--browser BROWSER] [--concurrency N]
+                 [--no-cache] [--no-gpu] [--gl {${GL_CHOICES.join(',')}}] [--browser BROWSER] [--concurrency N]
                  [--prepare-browser] [--download]
 
 Exports the video. Only the scenes that changed are rendered again; a change of sound renders nothing, and one in src/
 renders everything.
 
-  node --import tsx tools/render.ts                      # final video, output/<title>.mp4 (CRF 18)
+  node --import tsx tools/render.ts                      # final video, output/<title>.mp4
   node --import tsx tools/render.ts --fast               # draft: half resolution, CRF 28
   node --import tsx tools/render.ts --segment 1:20 1:45  # only a stretch (s or mm:ss)
   node --import tsx tools/render.ts --still 0:12 0:14.5  # images of these moments, output/stills/ (seconds, instead of a draft)
@@ -59,6 +59,8 @@ renders everything.
 options:
   --output OUTPUT       default output/<title>[-draft].mp4
   --no-cache            renders every scene again
+  --no-gpu              encodes the final video on the processor (CRF 18): slower, for a slightly smaller file. It is
+                        also what happens when the graphics card can't encode, and in drafts
   --gl RENDERER         OpenGL backend; "swangle" when 3D comes out black or there is no GPU
   --browser BROWSER     path of a Chrome/Chromium (or the VIDEO_MAKER_BROWSER variable)
   --concurrency N       browser tabs in parallel (default: up to 4; more is often slower)
@@ -76,7 +78,7 @@ const NOT_PICTURE = {
   overlay: ['sound', 'soundVolume', 'volume', 'note'],
 };
 
-type Quality = {draft: boolean; gl?: string; browser: string; concurrency: number};
+type Quality = {draft: boolean; gpu?: string; gl?: string; browser: string; concurrency: number};
 
 // ------------------------------------------------------------------ cache
 
@@ -122,7 +124,7 @@ export function pictureKey(root: string, code: string, project: Project, quality
   };
   const data = pyJsonDumps(JSON.parse(JSON.stringify({settings: without(project, NOT_PICTURE.project), drawn})), true);
   return createHash('sha1')
-    .update([code, quality.draft, quality.gl ?? '', data, ...mediaFingerprint(root, data)].join('\n'))
+    .update([code, quality.draft, quality.gpu ?? '', quality.gl ?? '', data, ...mediaFingerprint(root, data)].join('\n'))
     .digest('hex')
     .slice(0, 20);
 }
@@ -138,19 +140,37 @@ function cleanCache(folder: string): void {
 
 // ------------------------------------------------------------------ picture
 
+/** The encoders that Free Motion uses with `--hardware-acceleration`, with its settings. */
+const NVENC = ['h264_nvenc', '-rc', 'vbr', '-cq', '19', '-b:v', '0'];
+const GPU_ENCODERS: Partial<Record<NodeJS.Platform, string[]>> = {darwin: ['h264_videotoolbox', '-q:v', '70'], win32: NVENC, linux: NVENC};
+
+/**
+ * The encoder of the graphics card, if this card, driver and ffmpeg can encode a video of this size with it.
+ * It is decided once for the whole export: the scenes are joined without encoding again, so all of them, cached
+ * ones too, must come from the same encoder.
+ */
+function gpuEncoder({width, height}: Project['format']): string | undefined {
+  const encoder = GPU_ENCODERS[process.platform];
+  if (!encoder) return undefined;
+  const test = ['-f', 'lavfi', '-i', `color=black:s=${width}x${height}`, '-frames:v', '1', '-pix_fmt', 'yuv420p', '-c:v', ...encoder, '-f', 'null', '-'];
+  return run([requireFfmpeg().ffmpeg, '-v', 'error', ...test], {check: false}).code === 0 ? encoder[0] : undefined;
+}
+
 const renderError = (log: string): string => `the render failed:\n${log.trim().slice(-3000)}${/webgl|\bgl\b|gpu|three/i.test(log) ? '\nIf it is a 3D scene, try --gl swangle.' : ''}`;
 
 /** Renders compositions, muted, to `<folder>/<id>.mp4`. One build and one browser for all of them. */
 async function renderPictures(root: string, ids: string[], folder: string, quality: Quality, total: number, frames?: [number, number]): Promise<void> {
   const args = [...freemotionCommand(root), 'render', ...ids, '--out-dir', folder, '--muted', '--progress', 'json', '--no-download'];
-  args.push('--browser-executable', quality.browser, '--concurrency', String(quality.concurrency), '--image-format', 'jpeg');
-  args.push(...(quality.draft ? ['--scale', '0.5', '--crf', '28', '--jpeg-quality', '70'] : ['--crf', '18', '--jpeg-quality', '92']));
+  args.push('--ffmpeg', requireFfmpeg().ffmpeg, '--browser-executable', quality.browser, '--concurrency', String(quality.concurrency), '--image-format', 'jpeg');
+  args.push(...(quality.draft ? ['--scale', '0.5', '--jpeg-quality', '70'] : ['--jpeg-quality', '92']));
+  args.push(...(quality.gpu ? ['--hardware-acceleration', 'required'] : ['--crf', quality.draft ? '28' : '18']));
   if (quality.gl) args.push('--gl', quality.gl);
   if (frames) args.push('--frames', `${frames[0]}-${frames[1]}`);
   const proc = spawnProcess(args, {cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env, FORCE_COLOR: '0'}});
   let finished = 0;
   let log = '';
   let pending = '';
+  let lowMemory = false; // said for each scene, and once is enough
   proc.stdout!.on('data', (d: Buffer) => {
     pending += d.toString('utf-8');
     const lines = pending.split(/\r?\n/);
@@ -171,7 +191,10 @@ async function renderPictures(root: string, ids: string[], folder: string, quali
   });
   proc.stderr!.on('data', (d: Buffer) => {
     const text = d.toString('utf-8');
-    if (/low on memory/i.test(text)) console.log('⚠ the machine is low on memory: the export goes on, slower. Closing other programs helps');
+    if (!lowMemory && /low on memory/i.test(text)) {
+      lowMemory = true;
+      console.log('⚠ the machine is low on memory: the export goes on, slower. Closing other programs helps');
+    }
     log += text;
   });
   const code = await new Promise<number>((resolve) => {
@@ -280,6 +303,7 @@ async function main(): Promise<void> {
       composition: {type: 'string'},
       output: {type: 'string'},
       'no-cache': {type: 'boolean'},
+      'no-gpu': {type: 'boolean'},
       gl: {type: 'string'},
       browser: {type: 'string'},
       'prepare-browser': {type: 'boolean'},
@@ -303,7 +327,6 @@ async function main(): Promise<void> {
   const edit = editName(root);
   // more tabs than this compete with the video decoder and the encoder: 4 beat 8 on a 10-core laptop
   const concurrency = a.concurrency ? numArg(a.concurrency, 0, '--concurrency', true) : Math.max(1, Math.min(4, os.cpus().length - 2));
-  const quality: Quality = {draft: !!a.fast, gl: a.gl, browser, concurrency};
 
   const repeated = repeatedShort(root);
   if (repeated) fail(repeated);
@@ -343,6 +366,9 @@ async function main(): Promise<void> {
 
   const parts = [safeName(project.title || 'video').toLowerCase(), excerpt?.id ?? edit, a.fast && 'draft', segment.values && range?.join('-')];
   let output = path.resolve(a.output ?? path.join(root, 'output', `${parts.filter(Boolean).join('-')}.mp4`));
+  // a draft is small enough for the processor to keep up, and comes out several times smaller
+  const quality: Quality = {draft: !!a.fast, gpu: a.fast || a['no-gpu'] ? undefined : gpuEncoder(project.format), gl: a.gl, browser, concurrency};
+  console.log(`Encoding on the ${quality.gpu ? `graphics card (${quality.gpu})` : 'processor'}`);
   const cache = path.join(root, 'output', '.cache');
   fs.mkdirSync(cache, {recursive: true});
   fs.mkdirSync(path.dirname(output), {recursive: true});
