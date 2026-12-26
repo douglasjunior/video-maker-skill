@@ -65,7 +65,7 @@ If the recommended option of a feature isn't available, say so in 1 line and off
 8. Animations in code: only `useCurrentFrame()`, `spring()`, `interpolate()`; never `useFrame()`, the clock or
    unseeded `Math.random()`.
 9. **Export only on request** for an export, a video file or a final-version check. Making, changing or finishing a video
-   calls for the Studio preview. You may suggest an export or point to **Export** in the panel. Every `render.ts` render
+   calls for the Studio preview. You may suggest an export or point to the export button for the open video in the panel. Every `render.ts` render
    without `--still` is an export, including `--fast` and `--segment`. The export draws the same picture as the Studio
    and stills. For a requested export, run `check_video.ts` on the file and open every sheet. If publishing needs a
    current export, ask for one first.

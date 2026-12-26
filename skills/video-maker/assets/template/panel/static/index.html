@@ -17,15 +17,43 @@
     </div>
     <div class="actions">
       <button type="button" id="btUndo" class="bt" title="Restores the project to before the last request">Undo</button>
-      <span class="export-name" id="exportName"></span>
-      <button type="button" id="btDraft" class="bt" title="Half resolution, quick to check">Export draft</button>
-      <button type="button" id="btFinal" class="bt bt-primary">Export video</button>
-      <div class="progress" id="progress" hidden>
-        <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
-        <span class="progress-text" id="progressText" aria-live="polite"></span>
-        <button type="button" class="bt bt-mini" id="btCancelRender" title="Cancel export">×</button>
+      <div class="export-controls">
+        <button type="button" class="bt bt-mini export-status" id="btExportStatus" aria-expanded="false" aria-controls="exportNotice" hidden>
+          <svg class="export-ring" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="8"/>
+            <circle cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="100" id="exportRing"/>
+          </svg>
+          <span class="export-icon" id="exportIcon" aria-hidden="true"></span>
+          <span id="exportStatus"></span>
+        </button>
+        <div class="export-split">
+          <button type="button" id="btExport" class="bt bt-primary" disabled>Export video</button>
+          <button type="button" id="btExportOptions" class="bt bt-primary" aria-label="Export options" aria-expanded="false" aria-controls="exportOptions"><span aria-hidden="true">▾</span></button>
+        </div>
+        <div class="export-popup export-options" id="exportOptions" role="group" aria-label="Export options" hidden>
+          <button type="button" class="bt" id="btExportLight" aria-describedby="exportLightHint" disabled>
+            Export a light version
+            <span id="exportLightHint">Half resolution, faster, smaller file</span>
+          </button>
+          <button type="button" class="bt" id="btExportsFolder">Open the exports folder</button>
+        </div>
+        <section class="export-popup" id="exportNotice" aria-labelledby="exportNoticeTitle" hidden>
+          <div class="export-notice-header">
+            <h2 id="exportNoticeTitle"></h2>
+            <button type="button" class="bt bt-mini" id="btDismissExport" aria-label="Dismiss export notice">×</button>
+          </div>
+          <progress id="exportProgress" aria-label="Export progress" hidden></progress>
+          <p id="exportDetail"></p>
+          <div class="export-notice-actions">
+            <button type="button" class="bt bt-mini" id="btStopExport" hidden>Stop</button>
+            <button type="button" class="bt bt-mini bt-primary" id="btOpenExport" hidden>Open</button>
+            <button type="button" class="bt bt-mini" id="btShowExport" hidden>Show in folder</button>
+            <button type="button" class="bt bt-mini bt-primary" id="btFixExport" hidden>Ask to fix</button>
+          </div>
+          <p class="export-error" id="exportError" role="alert"></p>
+        </section>
+        <span class="sr" id="exportAnnouncement" role="status"></span>
       </div>
-      <button type="button" id="btOutput" class="bt bt-mini" title="Open the output/ folder">Folder</button>
     </div>
   </header>
 

@@ -99,6 +99,7 @@ import * as moments from '/static/moment.js';
     }
     stepGroup = null;
     const box = el('div', `msg msg-${ev.type}`);
+    if (ev.exportResult) box.setAttribute('aria-live', 'off');
     if (ev.type === 'user' && ev.moment) box.appendChild(el('span', 'msg-moment', `at ${ev.moment}`));
     box.appendChild(el('div', 'msg-text', ev.text));
     if (ev.type === 'reply' || ev.type === 'user' || ev.undo) document.querySelectorAll('.changes').forEach((old) => old.remove()); // their times are old
@@ -260,7 +261,6 @@ import * as moments from '/static/moment.js';
   let picking = false;
   let problem = null;
   let studioOff = false;
-  let exporting = false;
   /** The video that is open in the Studio. */
   let target = null;
 
@@ -472,6 +472,47 @@ import * as moments from '/static/moment.js';
   }
 
   // ---------------------------------------------------------------- top bar
+  let render = null;
+  let startingExport = false;
+  let startedExport = 0;
+  let lastAnnouncement = 0;
+  let stateRequest = 0;
+  let stateApplied = 0;
+  let openPopup = null;
+  const exportOptions = $('btExportOptions');
+  const exportStatus = $('btExportStatus');
+  const exportError = $('exportError');
+
+  function showPopup(button, focus = false) {
+    if (openPopup) {
+      openPopup.setAttribute('aria-expanded', 'false');
+      $(openPopup.getAttribute('aria-controls')).hidden = true;
+    }
+    openPopup = button;
+    if (button) {
+      const panel = $(button.getAttribute('aria-controls'));
+      panel.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      if (focus) panel.querySelector('button:not([disabled]):not([hidden])')?.focus();
+    }
+  }
+
+  for (const button of [exportOptions, exportStatus]) {
+    button.addEventListener('click', () => showPopup(openPopup === button ? null : button, true));
+  }
+  document.addEventListener('click', (ev) => {
+    if (openPopup && !openPopup.contains(ev.target) && !$(openPopup.getAttribute('aria-controls')).contains(ev.target)) showPopup(null);
+  });
+  window.addEventListener('blur', () => {
+    if (openPopup && document.activeElement === $('studio')) showPopup(null);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || !openPopup) return;
+    ev.preventDefault();
+    openPopup.focus();
+    showPopup(null);
+  });
+
   $('btUndo').addEventListener('click', async () => {
     try {
       await api('/api/undo', {});
@@ -499,33 +540,126 @@ import * as moments from '/static/moment.js';
   }
 
   function showTarget() {
-    $('exportName').textContent = target.name ? `On screen: ${target.name}` : '';
-    $('exportName').title = target.name ? `The export buttons export the ${target.name}. To export another one, open it in the Studio` : '';
-    $('btDraft').disabled = $('btFinal').disabled = exporting || !target.name;
+    const label = target.name ? `Export ${target.name}` : 'Export video';
+    if ($('btExport').textContent !== label) $('btExport').textContent = label;
+    $('btExport').title = target.name ? label : '';
+    const disabled = startingExport || !!render?.active || !target.name;
+    if (disabled && document.activeElement === $('btExportLight')) exportOptions.focus();
+    $('btExportLight').disabled = $('btExport').disabled = disabled;
     showSuggestions();
   }
 
   async function exportVideo(type) {
+    if (!target.name || render?.active || startingExport) return;
     if (target.isExample && !target.isConfirmed) {
       target.isConfirmed = true;
       addEvent({type: 'system', text: 'The main video is still the example of a new project. To export another video, open it in the Studio first. To export the example, click again.'});
       return;
     }
+    if (openPopup) {
+      if (openPopup === exportOptions) exportOptions.focus();
+      showPopup(null);
+    }
+    startingExport = true;
+    showTarget();
     try {
-      await api('/api/export', {type, composition: target.composition});
-      updateState();
+      const {id} = await api('/api/export', {type, composition: target.composition});
+      startedExport = id;
+      await updateState();
     } catch (e) {
       addEvent({type: 'error', text: e.message});
+    } finally {
+      startingExport = false;
+      showTarget();
     }
   }
-  $('btDraft').addEventListener('click', () => exportVideo('draft'));
-  $('btFinal').addEventListener('click', () => exportVideo('final'));
-  $('btCancelRender').addEventListener('click', () => api('/api/cancel-export', {}).then(updateState).catch(() => {}));
-  $('btOutput').addEventListener('click', () => api('/api/open-output', {}).catch(() => {}));
+  $('btExportLight').addEventListener('click', () => exportVideo('draft'));
+  $('btExport').addEventListener('click', () => exportVideo('final'));
+  $('btExportsFolder').addEventListener('click', () => {
+    exportOptions.focus();
+    showPopup(null);
+    api('/api/open-output', {}).catch((e) => addEvent({type: 'error', text: e.message}));
+  });
+
+  async function exportAction(route, refresh = false) {
+    const {id} = render;
+    exportError.textContent = '';
+    try {
+      await api(route, {id});
+      if (refresh) await updateState();
+    } catch (e) {
+      if (render.id === id) exportError.textContent = e.message;
+    }
+  }
+
+  $('btStopExport').addEventListener('click', () => exportAction('/api/stop-export', true));
+  $('btDismissExport').addEventListener('click', () => exportAction('/api/cancel-export', true));
+  $('btOpenExport').addEventListener('click', () => exportAction('/api/open-export'));
+  $('btShowExport').addEventListener('click', () => exportAction('/api/show-export'));
+  $('btFixExport').addEventListener('click', async () => {
+    if (await ask(`Fix the export error for ${render.name}${render.fast ? ' (light version)' : ''}:\n${render.error.slice(0, 3000)}`, null)) {
+      showPopup(null);
+      showTab('requests', true);
+    }
+  });
+
+  function fileSize(bytes) {
+    const [value, unit] = bytes >= 1e6 ? [bytes / 1e6, 'MB'] : bytes >= 1e3 ? [bytes / 1e3, 'kB'] : [bytes, 'B'];
+    return `${value.toLocaleString(undefined, {maximumFractionDigits: 1})} ${unit}`;
+  }
+
+  function showRender(r) {
+    const opener = openPopup;
+    const focused = document.activeElement;
+    const popupHadFocus = opener && $(opener.getAttribute('aria-controls')).contains(focused);
+    const wasActive = render?.active && !render.stopping && render.id === r.id;
+    const status = r.stopping ? '' : r.active ? (r.total ? 'active' : 'preparing') : r.file ? 'ready' : r.error ? 'failed' : '';
+    const ready = status === 'ready';
+    const failed = status === 'failed';
+    const active = r.active && !r.stopping;
+    const pct = r.total ? Math.min(100, Math.round(100 * r.done / r.total)) : 0;
+    const title = ready ? 'Your video is ready' : failed ? 'The export failed'
+      : `Exporting ${r.name}${r.fast ? ' (light version)' : ''}`;
+    if (render?.id !== r.id || exportStatus.dataset.status !== status) exportError.textContent = '';
+    render = r;
+    exportStatus.hidden = !status;
+    if (!status && openPopup === exportStatus) showPopup(null);
+    exportStatus.dataset.status = status;
+    const label = ready ? 'Ready' : failed ? 'Failed' : r.total ? `${pct}%` : 'Preparing…';
+    if ($('exportStatus').textContent !== label) $('exportStatus').textContent = label;
+    $('exportIcon').textContent = ready ? '✓' : '⚠';
+    $('exportRing').setAttribute('stroke-dashoffset', String(r.total ? 100 - pct : 75));
+    $('exportNoticeTitle').textContent = title;
+    $('exportDetail').textContent = ready ? `${r.file} · ${fileSize(r.size)}` : failed ? 'The details are in the conversation'
+      : r.total ? `${r.phase} · ${r.done} of ${r.total} frames` : r.phase;
+    const progress = $('exportProgress');
+    progress.hidden = !active;
+    if (r.total) {
+      progress.max = r.total;
+      progress.value = r.done;
+    } else {
+      progress.removeAttribute('value');
+    }
+    $('btStopExport').hidden = !active;
+    $('btDismissExport').hidden = active;
+    $('btOpenExport').hidden = $('btShowExport').hidden = !ready;
+    $('btFixExport').hidden = !failed;
+    if ((ready || failed) && (wasActive || startedExport === r.id) && r.id > lastAnnouncement) {
+      lastAnnouncement = r.id;
+      $('exportAnnouncement').textContent = title;
+      showPopup(exportStatus);
+    } else if (!ready && !failed) {
+      $('exportAnnouncement').textContent = '';
+    }
+    if (popupHadFocus && focused.closest('[hidden]')) (opener.hidden ? exportOptions : opener).focus();
+  }
 
   async function updateState() {
+    const request = ++stateRequest;
     try {
       const s = await api('/api/state');
+      if (request < stateApplied || s.render.id < startedExport) return;
+      stateApplied = request;
       if (s.studio && !studio) {
         const fr = $('studio');
         connect(fr, new URL(s.studio).origin);
@@ -539,28 +673,9 @@ import * as moments from '/static/moment.js';
         $('stageNotice').textContent = 'Studio is off (--no-studio). Run: npm run studio';
       }
       $('btUndo').title = s.undo ? `Restores to before the last request (${s.undo} saved)` : 'Nothing to undo';
-      const r = s.render;
-      const pg = $('progress');
-      exporting = r.active;
-      $('btCancelRender').title = r.active ? 'Cancel export' : 'Close';
       studioOff = s.studioOff;
+      showRender(s.render);
       loadTarget();
-      if (r.active) {
-        pg.hidden = false;
-        const pct = r.total ? Math.round((r.done / r.total) * 100) : 0;
-        $('progressBar').style.width = `${pct}%`;
-        $('progressText').textContent = r.total ? `${r.phase} ${r.done}/${r.total}` : r.phase || 'Preparing…';
-      } else if (r.phase === 'Done' && r.file) {
-        pg.hidden = false;
-        $('progressBar').style.width = '100%';
-        $('progressText').textContent = `Done: ${r.file}`;
-      } else if (r.error) {
-        pg.hidden = false;
-        $('progressBar').style.width = '0%';
-        $('progressText').textContent = 'Failed (see the conversation)';
-      } else {
-        pg.hidden = true;
-      }
     } catch (e) {
       $('stageNotice').textContent = 'Panel disconnected. Was the server closed?';
     }

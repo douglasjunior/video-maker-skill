@@ -63,7 +63,7 @@ Free Motion draws the same picture for the live Studio preview, stills and video
 and opens stills of the changed moments before sending the user to the Studio to watch and approve the edit. The audio
 mix can be checked separately with `mix.ts`.
 
-The user asks for a file or clicks **Export** in the panel. Exports render only the scenes that changed. To check a requested file,
+The user asks for a file or clicks the export button for the open video (such as **Export main video**). Exports render only the scenes that changed. To check a requested file,
 the agent runs `check_video.ts` and reviews its contact sheets.
 
 ## The panel

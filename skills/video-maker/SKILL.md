@@ -5,7 +5,7 @@ license: MIT
 metadata:
   author: Douglas Nassif Roma Junior (https://github.com/douglasjunior)
   repository: https://github.com/douglasjunior/video-maker-skill
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # Video Maker
@@ -97,7 +97,7 @@ audio alone in seconds. Fix problems and recheck before handing over the edit.
 Ask the user to listen for pronunciation, which you can't hear.
 
 Export only when the user asks for an export, a video file or a final-version check. A request to make, change or finish
-a video calls for the Studio preview. You may suggest an export or point to **Export** in the panel. The export draws
+a video calls for the Studio preview. You may suggest an export or point to the export button for the open video in the panel. The export draws
 the same picture as the Studio and stills. `render.ts` without `--still` makes an export, including with `--fast` or
 `--segment`. Run `check_video.ts` on the requested file and open every sheet. Exports render only the scenes that changed.
 A change in `src/` renders them all. See `quality.md`.

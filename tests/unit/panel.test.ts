@@ -4,12 +4,32 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import {changes} from '../../skills/video-maker/assets/template/panel/changes';
+import {exportFileCommands} from '../../skills/video-maker/assets/template/panel/export-file';
 import {snapshot, snapshotBefore, snapshots, undo} from '../../skills/video-maker/assets/template/panel/history';
 import {describeMoment, exportOf, openOf} from '../../skills/video-maker/assets/template/panel/where';
 
 type Studio = {compositionId: string; frame: number; fps: number; playing: boolean; range: {from: number; to: number} | null};
 const load = () => import('../../skills/video-maker/assets/template/panel/static/moment.js' as string);
 const video: Studio = {compositionId: 'Video', frame: 0, fps: 30, playing: false, range: null};
+
+test('export commands open or select a file with spaces and accents', () => {
+  const file = "/tmp/Vídeo d'água/clip one.mp4";
+  const win = "C:\\Vídeo d'água\\clip one.mp4";
+  assert.deepEqual(exportFileCommands('darwin', file, false), [{exe: 'open', args: [file]}]);
+  assert.deepEqual(exportFileCommands('darwin', file, true), [{exe: 'open', args: ['-R', file]}]);
+  assert.deepEqual(exportFileCommands('win32', win, false), [
+    {exe: 'explorer.exe', args: [win], verbatim: false, success: [0, 1]},
+  ]);
+  assert.deepEqual(exportFileCommands('win32', win, true), [
+    {exe: 'explorer.exe', args: [`/select,"${win}"`], verbatim: true, success: [0, 1]},
+  ]);
+  assert.deepEqual(exportFileCommands('linux', file, false), [{exe: 'xdg-open', args: [file]}]);
+  assert.deepEqual(exportFileCommands('linux', file, true), [{
+    exe: 'gdbus',
+    args: ['call', '--session', '--dest', 'org.freedesktop.FileManager1', '--object-path', '/org/freedesktop/FileManager1',
+      '--method', 'org.freedesktop.FileManager1.ShowItems', "['file:///tmp/V%C3%ADdeo%20d%27%C3%A1gua/clip%20one.mp4']", ''],
+  }, {exe: 'xdg-open', args: ["/tmp/Vídeo d'água"]}]);
+});
 
 test('the moment follows the cursor, until the person chooses something', async () => {
   const m = await load();

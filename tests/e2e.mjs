@@ -274,10 +274,16 @@ await step('the panel follows the video and controls it', async () => {
   const browser = await chromium.launch({executablePath});
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
-    await page.goto((await until('opening the panel', () => /http:\/\/\S+#t=\S+/.exec(panel.text)))[0]);
+    const url = new URL((await until('opening the panel', () => /http:\/\/\S+#t=\S+/.exec(panel.text)))[0]);
+    const panelData = async (route) => {
+      const response = await page.request.get(new URL(route, url).href, {headers: {'X-Video-Maker-Token': url.hash.slice(3)}});
+      assert.ok(response.ok());
+      return response.json();
+    };
+    await page.goto(url.href);
     await page.waitForSelector('#btPick:not([hidden])', {timeout: 60000});
     const moment = (expected) => page.waitForFunction((text) => new RegExp(text).test(document.querySelector('#moment').value), expected);
-    const exportName = (name) => page.waitForFunction((text) => document.querySelector('#exportName').textContent === text, `On screen: ${name}`);
+    const exportButton = (name) => page.getByRole('button', {name: `Export ${name}`, exact: true});
     const composition = page.frameLocator('#studio').locator('select:has(option[value="Short-late"])');
     const suggestions = (expected) => page.waitForFunction((labels) => {
       const box = document.querySelector('#suggestions');
@@ -329,15 +335,123 @@ await step('the panel follows the video and controls it', async () => {
     assert.ok(Math.abs(x - 0.25) < 0.01 && Math.abs(y - 0.5) < 0.01, `the point is not where the click was: ${still}`); // a click lands on a whole pixel
     assert.match(tool('render', [...still.split(' '), ...gl]), /-mark\.png/);
 
-    // the export buttons export what is open in the Studio
-    await exportName('main video');
+    await exportButton('main video').waitFor();
+    await composition.selectOption('Short-excerpt');
+    await exportButton('excerpt excerpt').waitFor();
     await composition.selectOption('Short-late');
-    await exportName('short late');
-    await page.click('#btDraft:not([disabled])');
-    await page.waitForFunction(() => /^(Done|Failed)/.test(document.querySelector('#progressText').textContent), null, {timeout: 120000});
-    assert.equal(await page.textContent('#progressText'), 'Done: late-late-draft.mp4');
-    await page.click('#btCancelRender');
-    await page.waitForSelector('#progress', {state: 'hidden'});
+    await exportButton('short late').waitFor();
+    const options = page.getByRole('button', {name: 'Export options'});
+    const status = page.locator('#btExportStatus');
+    const notice = page.locator('#exportNotice');
+    const menu = page.locator('#exportOptions');
+    const light = menu.getByRole('button', {name: /Export a light version/});
+
+    await options.focus();
+    await page.keyboard.press('Enter');
+    await light.waitFor();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({state: 'hidden'});
+    assert.equal(await options.evaluate((button) => button === document.activeElement), true);
+    await page.setViewportSize({width: 360, height: 800});
+    await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+    await options.click();
+    const narrowMenu = await menu.boundingBox();
+    assert.ok(narrowMenu.x >= 0 && narrowMenu.x + narrowMenu.width <= 360);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.emulateMedia({colorScheme: 'light', reducedMotion: 'no-preference'});
+    await options.click();
+    const studioBox = await page.locator('#studio').boundingBox();
+    await page.mouse.click(studioBox.x + 15, studioBox.y + 15);
+    await menu.waitFor({state: 'hidden'});
+    await options.click();
+    await menu.getByRole('button', {name: 'Open the exports folder'}).focus();
+    await page.keyboard.press('Tab');
+    await menu.waitFor({state: 'hidden'});
+    assert.equal(await page.locator('#studio').evaluate((frame) => frame === document.activeElement), true);
+
+    const stateRoute = '**/api/state';
+    await page.route(stateRoute, async (route) => {
+      const response = await route.fetch();
+      const state = await response.json();
+      if (state.render.name === 'short late') {
+        Object.assign(state.render, {active: true, done: 189, total: 450, phase: 'Rendering', file: null, error: null});
+      }
+      await route.fulfill({response, json: state});
+    });
+    await options.click();
+    await light.click();
+    await status.getByText('42%', {exact: true}).waitFor();
+    await status.click();
+    await notice.getByRole('heading', {name: 'Exporting short late (light version)'}).waitFor();
+    const bar = notice.getByRole('progressbar');
+    assert.deepEqual(await bar.evaluate(({value, max}) => ({value, max})), {value: 189, max: 450});
+    await notice.getByText('Rendering · 189 of 450 frames', {exact: true}).waitFor();
+    assert.ok(await exportButton('short late').isDisabled());
+    await composition.selectOption('Video');
+    await exportButton('main video').waitFor();
+    await notice.getByRole('heading', {name: 'Exporting short late (light version)'}).waitFor();
+    await page.keyboard.press('Escape');
+    await notice.waitFor({state: 'hidden'});
+    await page.focus('#text');
+    await page.unroute(stateRoute);
+    await notice.getByRole('heading', {name: 'Your video is ready'}).waitFor({timeout: 120000});
+    assert.equal(await page.locator('#text').evaluate((field) => field === document.activeElement), true);
+    const {render} = await panelData('/api/state');
+    assert.equal(render.file, 'late-late-draft.mp4');
+    const lateStop = await page.request.post(new URL('/api/stop-export', url).href, {
+      headers: {'X-Video-Maker-Token': url.hash.slice(3)}, data: {id: render.id},
+    });
+    assert.ok(lateStop.ok());
+    assert.deepEqual((await panelData('/api/state')).render, render);
+    assert.equal(render.size, fs.statSync(file('output', render.file)).size);
+    assert.match(await notice.locator('#exportDetail').textContent(), /^late-late-draft\.mp4 · .+ (B|kB|MB)$/);
+    await page.setViewportSize({width: 360, height: 800});
+    const narrowNotice = await notice.boundingBox();
+    assert.ok(narrowNotice.x >= 0 && narrowNotice.x + narrowNotice.width <= 360);
+    await page.setViewportSize({width: 1440, height: 900});
+    const openRoute = '/api/open-export';
+    const showRoute = '/api/show-export';
+    await page.route(`**${openRoute}`, (route) => route.fulfill({json: {ok: true}}));
+    await page.route(`**${showRoute}`, (route) => route.fulfill({
+      status: 404, json: {error: 'The exported file is no longer in the exports folder.'},
+    }));
+    const fileAction = async (label, expectedRoute) => {
+      const sent = page.waitForRequest((request) => [openRoute, showRoute].includes(new URL(request.url()).pathname));
+      await notice.getByRole('button', {name: label, exact: true}).click();
+      const request = await sent;
+      assert.equal(new URL(request.url()).pathname, expectedRoute);
+      assert.deepEqual(request.postDataJSON(), {id: render.id});
+    };
+    await fileAction('Open', openRoute);
+    await fileAction('Show in folder', showRoute);
+    await notice.getByText('The exported file is no longer in the exports folder.').waitFor();
+    await page.keyboard.press('Escape');
+    await notice.waitFor({state: 'hidden'});
+    assert.equal(await status.textContent().then((text) => text.trim().endsWith('Ready')), true);
+    assert.equal(await status.evaluate((button) => button === document.activeElement), true);
+    await page.reload();
+    await status.waitFor();
+    assert.ok(await notice.isHidden());
+    assert.equal(await page.locator('#exportAnnouncement').textContent(), '');
+    await status.click();
+    await notice.getByRole('button', {name: 'Dismiss export notice'}).click();
+    await status.waitFor({state: 'hidden'});
+
+    await composition.selectOption('Short-excerpt');
+    await exportButton('excerpt excerpt').click();
+    await status.click();
+    await notice.getByRole('heading', {name: 'Exporting excerpt excerpt', exact: true}).waitFor();
+    await options.click();
+    assert.ok(await light.isDisabled());
+    assert.ok(await menu.getByRole('button', {name: 'Open the exports folder'}).isEnabled());
+    await status.click();
+    await notice.getByRole('button', {name: 'Stop', exact: true}).click();
+    await status.waitFor({state: 'hidden'});
+    assert.equal(await options.evaluate((button) => button === document.activeElement), true);
+    await page.waitForSelector('#btExport:not([disabled])');
+    assert.ok((await panelData('/api/events')).events.every((event) => event.type !== 'error'));
 
     // an error is told only when nobody is working on it
     const valid = fs.readFileSync(file('project.json'));
@@ -351,8 +465,24 @@ await step('the panel follows the video and controls it', async () => {
     await page.waitForSelector('#problem', {state: 'hidden'});
     await page.reload();
     await page.locator('.msg-user .msg-text', {hasText: 'shorter'}).waitFor();
-    await page.waitForSelector('#btDraft:not([disabled])');
+    await page.waitForSelector('#btExport:not([disabled])');
     await page.waitForSelector('#suggestions', {state: 'hidden'});
+
+    await composition.selectOption('Short-excerpt');
+    fs.copyFileSync(file('shorts', 'late.json'), file('shorts', 'excerpt.json'));
+    try {
+      await exportButton('excerpt excerpt').click();
+      await notice.getByRole('heading', {name: 'The export failed'}).waitFor();
+      await notice.getByText('The details are in the conversation').waitFor();
+      await page.locator('.msg-error', {hasText: /two shorts are called "excerpt"/}).waitFor();
+      await notice.getByRole('button', {name: 'Ask to fix'}).click();
+      await page.locator('.msg-user', {hasText: 'Fix the export error for excerpt excerpt'}).waitFor();
+      await status.click();
+      await notice.getByRole('button', {name: 'Dismiss export notice'}).click();
+      await status.waitFor({state: 'hidden'});
+    } finally {
+      fs.unlinkSync(file('shorts', 'excerpt.json'));
+    }
   } finally {
     await browser.close();
     panel.child.kill();

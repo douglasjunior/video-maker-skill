@@ -1,7 +1,9 @@
 # Panel and its chat
 
 `node --import tsx panel/server.ts` opens the video in the browser: the Studio on the left; requests, scenes and clips on the right, with
-Undo and export, which exports the video that is open in the Studio: the main one or a short. Start it in the background; if it is already open, the command only opens the page again. It prints the address, which carries the key of that
+Undo and an export button named for the video open in the Studio. The arrow beside the button offers **Export a light version** and **Open the exports folder**. The export status opens progress and **Stop** while rendering, then offers **Open** and **Show in folder** when the file is ready.
+
+Start the panel in the background. If it is already open, the command opens the page again. It prints the address, which carries the key of that
 session (it changes at each start; with `--no-browser`, give the whole address to the user). It closes, with the Studio, when you end its process. It needs local ports: if your
 shell runs in a sandbox that blocks them, ask to run it outside, or ask the user to run it. The other tools and the chat need no port.
 
