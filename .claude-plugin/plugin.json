@@ -1,7 +1,7 @@
 {
   "name": "video-maker",
   "displayName": "Video Maker",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Your video editor and producer: edits footage, records the screen, narrates, animates, checks the result, makes Shorts and prepares the YouTube upload.",
   "author": {"name": "Douglas Nassif Roma Junior", "url": "https://github.com/douglasjunior"},
   "homepage": "https://github.com/douglasjunior/video-maker-skill",

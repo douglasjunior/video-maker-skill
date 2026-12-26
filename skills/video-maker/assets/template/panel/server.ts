@@ -28,7 +28,7 @@ import {checkFiles, computeTimeline} from '../tools/timeline';
 import {type Stretch, changes} from './changes';
 import {type AgentLine, Chat, type UserLine, announcePanel, forgetPanel, openPanel} from './chat';
 import {snapshotBefore, snapshots, undo} from './history';
-import {type Moment, describeMoment, plainMoment} from './where';
+import {type Moment, describeMoment, exportOf, plainMoment} from './where';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
@@ -201,8 +201,8 @@ function followChat(): void {
 
 // ------------------------------------------------------------------ render
 
-async function runRender(fast: boolean): Promise<void> {
-  const args = ['--import', 'tsx', path.join(ROOT, 'tools', 'render.ts')];
+async function runRender(what: string[], fast: boolean): Promise<void> {
+  const args = ['--import', 'tsx', path.join(ROOT, 'tools', 'render.ts'), ...what];
   if (fast) args.push('--fast');
   Object.assign(S.render, {active: true, done: 0, total: 0, phase: 'Preparing…', file: null, error: null});
   let p: ChildProcess;
@@ -410,6 +410,10 @@ function handleGet(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       return sendJson(res, {events: S.events.slice(since), chat: {pending: pending.length, status, stop, agent, started, heard}});
     }
     if (route === '/api/scenes') return sendJson(res, scenesData());
+    if (route === '/api/export') {
+      const target = exportOf(ROOT, q.get('composition') ?? '');
+      return sendJson(res, target && {name: target.name, isExample: target.isExample});
+    }
     if (route === '/api/clips') return sendJson(res, clipsData());
     if (route === '/api/thumbnail') {
       const fname = q.get('file') ?? '';
@@ -463,16 +467,18 @@ async function handlePost(req: http.IncomingMessage, res: http.ServerResponse, u
     }
     if (route === '/api/export') {
       if (S.render.active) return sendError(res, 409, 'an export is already in progress');
-      const fast = data.type !== 'final';
+      const target = exportOf(ROOT, String(data.composition ?? ''));
+      if (!target) return sendError(res, 400, 'the video that is open in the Studio is not in the project');
       S.render.active = true;
-      void runRender(fast).catch((e) => {
+      void runRender(target.args, data.type !== 'final').catch((e) => {
         Object.assign(S.render, {active: false, error: String((e as Error).message)});
         S.event('error', `Export failed:\n${(e as Error).message}`);
       });
       return sendJson(res, {ok: true});
     }
     if (route === '/api/cancel-export') {
-      killTree(S.renderProc);
+      if (S.render.active) killTree(S.renderProc);
+      else Object.assign(S.render, {phase: '', file: null, error: null}); // the notice of the last one was closed
       return sendJson(res, {ok: true});
     }
     if (route === '/api/open-output') {

@@ -278,7 +278,9 @@ await step('the panel follows the video and controls it', async () => {
     const ask = async (text) => {
       await page.fill('#text', text);
       await page.click('#btSend');
-      return tool('chat', ['wait', '--timeout', '20']);
+      const request = tool('chat', ['wait', '--timeout', '20']);
+      await page.waitForSelector('.msg-user + #agent[data-status="working"]:last-child'); // shown as the last message
+      return request;
     };
     await moment('^00:00\\.0$');
     await page.click('#tab-scenes');
@@ -306,6 +308,17 @@ await step('the panel follows the video and controls it', async () => {
     const [, still, x, y] = /render\.ts (--still \S+ --mark ([\d.]+),([\d.]+))\)/.exec(request);
     assert.ok(Math.abs(x - 0.25) < 0.01 && Math.abs(y - 0.5) < 0.01, `the point is not where the click was: ${still}`); // a click lands on a whole pixel
     assert.match(tool('render', [...still.split(' '), ...gl]), /-mark\.png/);
+
+    // the export buttons export what is open in the Studio
+    const exportName = (name) => page.waitForFunction((text) => document.querySelector('#exportName').textContent === text, `On screen: ${name}`);
+    await exportName('main video');
+    await page.frameLocator('#studio').locator('select:has(option[value="Short-late"])').selectOption('Short-late');
+    await exportName('short late');
+    await page.click('#btDraft:not([disabled])');
+    await page.waitForFunction(() => /^(Done|Failed)/.test(document.querySelector('#progressText').textContent), null, {timeout: 120000});
+    assert.equal(await page.textContent('#progressText'), 'Done: late-late-draft.mp4');
+    await page.click('#btCancelRender');
+    await page.waitForSelector('#progress', {state: 'hidden'});
 
     // an error is told only when nobody is working on it
     const valid = fs.readFileSync(file('project.json'));

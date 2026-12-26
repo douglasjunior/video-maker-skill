@@ -75,6 +75,7 @@ import * as moments from '/static/moment.js';
   let lastEvent = 0;
   let stepGroup = null;
   let agentStatus = 'away';
+  const agentRow = $('agent'); // always the last one of the conversation
 
   function scrollDown() {
     conversation.scrollTop = conversation.scrollHeight;
@@ -84,7 +85,7 @@ import * as moments from '/static/moment.js';
     if (ev.type === 'step') {
       if (!stepGroup) {
         stepGroup = el('ul', 'steps');
-        conversation.appendChild(stepGroup);
+        agentRow.before(stepGroup);
       }
       stepGroup.appendChild(el('li', null, ev.text));
       scrollDown();
@@ -96,7 +97,7 @@ import * as moments from '/static/moment.js';
     box.appendChild(el('div', 'msg-text', ev.text));
     if (ev.type === 'reply' || ev.type === 'user' || ev.undo) document.querySelectorAll('.changes').forEach((old) => old.remove()); // their times are old
     if (ev.changes?.length && studio) box.appendChild(showChanges(ev.changes));
-    conversation.appendChild(box);
+    agentRow.before(box);
     scrollDown();
     if (ev.type === 'reply' || ev.type === 'system') loadScenes();
   }
@@ -119,23 +120,39 @@ import * as moments from '/static/moment.js';
 
   const CONNECT = 'Connect to the video panel';
   const minutes = (since) => Math.floor((Date.now() - since) / 60000);
+  const DOING = ['Thinking', 'Working', 'Editing', 'Cutting', 'Adjusting', 'Polishing'];
+  const DOING_FOR = 5000;
+  let busySince = null;
+
+  /** The word that changes while the agent works, and for how long it has been working. */
+  function doing(agent, started, stop) {
+    const seconds = Math.max(0, Math.floor((Date.now() - (started ?? busySince)) / 1000));
+    const word = stop ? 'Stopping' : DOING[Math.floor((Date.now() - busySince) / DOING_FOR) % DOING.length];
+    return `${word}… ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · ${agent}`;
+  }
 
   function showAgent({status, stop, agent, started, heard, pending}) {
     const working = status === 'working';
+    const busy = working || (status === 'listening' && pending > 0); // it reads what was sent in an instant
+    busySince = busy ? busySince ?? Date.now() : null;
+    const silent = working && minutes(heard) >= 5;
     let line = `${agent} is listening`;
-    if (working) {
-      line = stop ? `${agent} was asked to stop` : `${agent} is working${minutes(started) ? ` · ${minutes(started)} min` : ''}`;
-      if (minutes(heard) >= 5) line += `. No news for ${minutes(heard)} min: look at its window, it may be waiting for you`;
+    if (busy) {
+      line = stop ? `${agent} was asked to stop` : `${agent} is working`;
+      if (silent) line += `. No news for ${minutes(heard)} min: look at its window, it may be waiting for you`;
     } else if (status === 'away') {
       line = `${pending ? 'Your request is saved, but no' : 'No'} agent is listening. Say to your agent: "${CONNECT}"`;
     }
-    $('agent').dataset.status = status;
+    const atEnd = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 40;
+    agentRow.dataset.status = busy ? 'working' : status;
+    $('agentDoing').textContent = busy ? doing(agent, started, stop) : '';
     agentStatus = status;
     showProblem();
     if ($('agentText').textContent !== line) $('agentText').textContent = line;
+    $('agentText').className = busy && !silent ? 'sr' : ''; // the animated line already shows it
+    if (atEnd) scrollDown();
     $('btStop').disabled = stop || !(working || pending);
     $('btUndo').disabled = working && !stop;
-    document.body.classList.toggle('busy', working);
   }
 
   async function pullEvents() {
@@ -232,6 +249,10 @@ import * as moments from '/static/moment.js';
   let focus = moments.START;
   let picking = false;
   let problem = null;
+  let studioOff = false;
+  let exporting = false;
+  /** What the export buttons export: the video that is open in the Studio. */
+  let target = null;
 
   function setFocus(next) {
     focus = next;
@@ -251,6 +272,7 @@ import * as moments from '/static/moment.js';
     else if (focus.kind === 'point') hint = `About the point you clicked (${Math.round(focus.point.x * 100)}%, ${Math.round(focus.point.y * 100)}%)`;
     const other = focus.composition && focus.composition !== 'Video' && focus.kind !== 'none' ? ` · ${focus.composition}` : '';
     if ($('momentHint').textContent !== hint + other) $('momentHint').textContent = hint + other;
+    if (target?.composition !== openVideo()) loadTarget();
   }
 
   /** What the Studio refuses is told; what a reload or Esc interrupts is not. */
@@ -450,9 +472,35 @@ import * as moments from '/static/moment.js';
       addEvent({type: 'error', text: e.message});
     }
   });
+  /** The composition that the Studio shows; without a Studio, the main video. */
+  const openVideo = () => connected ? focus.composition : studioOff ? 'Video' : null;
+
+  /** Finds what the buttons export. Until the answer for the open video arrives, they wait. */
+  async function loadTarget() {
+    const composition = openVideo();
+    if (target?.composition !== composition) target = {composition};
+    showTarget();
+    if (!composition) return;
+    const found = await api(`/api/export?composition=${encodeURIComponent(composition)}`).catch(() => null);
+    if (composition !== openVideo()) return;
+    target = {composition, ...found, isConfirmed: target.isConfirmed};
+    showTarget();
+  }
+
+  function showTarget() {
+    $('exportName').textContent = target.name ? `On screen: ${target.name}` : '';
+    $('exportName').title = target.name ? `The export buttons export the ${target.name}. To export another one, open it in the Studio` : '';
+    $('btDraft').disabled = $('btFinal').disabled = exporting || !target.name;
+  }
+
   async function exportVideo(type) {
+    if (target.isExample && !target.isConfirmed) {
+      target.isConfirmed = true;
+      addEvent({type: 'system', text: 'The main video is still the example of a new project. To export another video, open it in the Studio first. To export the example, click again.'});
+      return;
+    }
     try {
-      await api('/api/export', {type});
+      await api('/api/export', {type, composition: target.composition});
       updateState();
     } catch (e) {
       addEvent({type: 'error', text: e.message});
@@ -460,7 +508,7 @@ import * as moments from '/static/moment.js';
   }
   $('btDraft').addEventListener('click', () => exportVideo('draft'));
   $('btFinal').addEventListener('click', () => exportVideo('final'));
-  $('btCancelRender').addEventListener('click', () => api('/api/cancel-export', {}).catch(() => {}));
+  $('btCancelRender').addEventListener('click', () => api('/api/cancel-export', {}).then(updateState).catch(() => {}));
   $('btOutput').addEventListener('click', () => api('/api/open-output', {}).catch(() => {}));
 
   async function updateState() {
@@ -481,8 +529,10 @@ import * as moments from '/static/moment.js';
       $('btUndo').title = s.undo ? `Restores to before the last request (${s.undo} saved)` : 'Nothing to undo';
       const r = s.render;
       const pg = $('progress');
-      $('btDraft').disabled = r.active;
-      $('btFinal').disabled = r.active;
+      exporting = r.active;
+      $('btCancelRender').title = r.active ? 'Cancel export' : 'Close';
+      studioOff = s.studioOff;
+      loadTarget();
       if (r.active) {
         pg.hidden = false;
         const pct = r.total ? Math.round((r.done / r.total) * 100) : 0;
@@ -496,6 +546,8 @@ import * as moments from '/static/moment.js';
         pg.hidden = false;
         $('progressBar').style.width = '0%';
         $('progressText').textContent = 'Failed (see the conversation)';
+      } else {
+        pg.hidden = true;
       }
     } catch (e) {
       $('stageNotice').textContent = 'Panel disconnected. Was the server closed?';

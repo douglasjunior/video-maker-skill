@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Video Maker</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" type="module"></script>
 </head>
@@ -16,6 +17,7 @@
     </div>
     <div class="actions">
       <button type="button" id="btUndo" class="bt" title="Restores the project to before the last request">Undo</button>
+      <span class="export-name" id="exportName"></span>
       <button type="button" id="btDraft" class="bt" title="Half resolution, quick to check">Export draft</button>
       <button type="button" id="btFinal" class="bt bt-primary">Export video</button>
       <div class="progress" id="progress" hidden>
@@ -42,15 +44,16 @@
       </div>
 
       <section class="pane" id="pane-requests" role="tabpanel" aria-labelledby="tab-requests">
-        <div class="agent" id="agent" data-status="away" role="status">
-          <span class="agent-dot" aria-hidden="true"></span>
-          <span id="agentText">Looking for your agent…</span>
-        </div>
         <div class="problem" id="problem" role="alert" hidden>
           <span id="problemText"></span>
           <button type="button" class="bt bt-mini" id="btFix">Ask to fix</button>
         </div>
-        <div class="conversation" id="conversation" aria-live="polite"></div>
+        <div class="conversation" id="conversation" aria-live="polite">
+          <div class="agent" id="agent" data-status="away">
+            <span class="agent-icon" aria-hidden="true"></span>
+            <span><span class="agent-doing" id="agentDoing" aria-hidden="true"></span><span id="agentText">Looking for your agent…</span></span>
+          </div>
+        </div>
         <div class="suggestions" id="suggestions" aria-label="Quick suggestions"></div>
         <form class="request" id="requestForm">
           <div class="moment-row">
