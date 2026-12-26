@@ -5,7 +5,7 @@ license: MIT
 metadata:
   author: Douglas Nassif Roma Junior (https://github.com/douglasjunior)
   repository: https://github.com/douglasjunior/video-maker-skill
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Video Maker
@@ -179,7 +179,7 @@ alternative (`alternatives.md`).
 - **Preview stutters**: speed above 8× → `speed_up.ts`; clip not prepared → `prepare_clips.ts`.
 - **Colors of a phone clip look wrong**: `prepare_clips.ts --force FILE`; the HDR conversion is automatic and doesn't need a special ffmpeg.
 - **HuggingFace blocked**: `--engine sherpa --download` in the transcription tools, with authorization.
-- **Render slower than usual**: something else is using the machine, or it is hot. One render at a time.
+- **Render slower than usual**: something else is using the machine or its memory (with little left, only one tab draws), or it is hot. Close other programs, one render at a time.
 
 ## References (load on demand)
 
