@@ -1,14 +1,42 @@
-# The check before delivering
+# Checking the video
 
-A video is delivered when **the exported file** was checked, not the project. Two passes, always both.
+## Check the edit every time
 
-## 1. The machine's pass
+Run `node --import tsx tools/timeline.ts` first. Fix errors and resolve or explain every warning.
+Use `timeline.ts --json` for timed words and overlays when choosing frames.
 
 ```
-node --import tsx tools/render.ts && node --import tsx tools/check_video.ts            # and for each short: --edit shorts/x.json
-node --import tsx tools/check_video.ts --video any.mp4                       # a file made elsewhere
+node --import tsx tools/render.ts --still 0:02 0:08 0:08.2
 ```
-`✗` must be fixed. `•` may be intentional: look at each one and be able to say why it is there.
+
+Budget about a second per image, whatever the length of the video. Open the PNGs in `output/stills/`.
+
+- Take a frame of every changed scene and of each new title, highlight or animation when it is complete.
+- Take frames on both sides of each affected cut. For a pan, zoom or animation, take several closely spaced frames in sequence.
+- Show exactly what the voice says: that thing, that version, that result.
+- Match on-screen text to the speech: names, numbers, units and order. Watch for labels copied from another scene.
+- Check spelling in the video's language.
+- Keep everything in frame, clear of captions and inside the safe area. In vertical, allow for the platform's buttons.
+- Look for empty desktops, loading screens, notifications, cursors left in the middle and private data.
+- Check about 1 s around each cut. Use `analyze_clips.ts --detail` for a prepared clip.
+- Cut narration in the pause before the phrase. A cut at the first sound loses the beginning of the first word.
+
+Use `node --import tsx tools/mix.ts` to make just the audio in seconds. Check the reported loudness and true peak
+(`sound.md`). You can't hear whether a name is pronounced correctly. Let the user listen in the Studio or send the
+audio alone for a sound question.
+
+Fix problems and repeat the checks on the affected moments. Tell the user it is ready to watch in the panel's Studio.
+Have the user watch it whole on the device where it will be watched. Ask for times ("at 2:14").
+If it's wrong, fix it. If it's taste, make one version. If there's doubt, show two options.
+After fixing, check the timeline for the whole edit again, inspect the affected moments and ask the user to review the updated preview.
+The Studio and stills show the same picture as the export.
+
+## Check a requested export
+
+Run `node --import tsx tools/check_video.ts` on the export. Use the same `--edit shorts/x.json` for a native short.
+Use `--video FILE` for an excerpt, a custom output path or a file made elsewhere.
+
+Resolve every `✗` and explain any intentional `•`.
 
 | Finding | Usual cause |
 |---|---|
@@ -19,32 +47,12 @@ node --import tsx tools/check_video.ts --video any.mp4                       # a
 | clipped samples, burst | a clip recorded too loud, or silence that was normalized |
 | sound and picture with different lengths | a file with variable frame rate that skipped `prepare_clips.ts` |
 
-## 2. The eyes' pass
+Look at every sheet in `output/check/`, even when the tool says OK. When the sheets include the project's
+speech and on-screen text, compare both with the picture. To inspect a seam in the file, use `ffmpeg -ss T -i video.mp4 -vf fps=10 …`.
 
-Open **every** sheet in `output/check/`. Each frame comes with what is being said and what is written at that moment. For each one:
+If you fix the edit, check it again, remake the requested export and check that file before handing it over.
+A new final export keeps the previous one with its date in the name. Tell the user which file is current and which can be deleted.
 
-1. **The picture shows what the voice says.** Not something related: that thing, that version, that result.
-2. **The text on screen agrees with the voice**: names, numbers, units, order. Watch labels copied from another scene.
-3. Nothing is cut, covered by captions or outside the safe area. In vertical, look for the platform's buttons.
-4. No empty desktop, loading screen, notification, cursor lost in the middle, private data.
-5. Spelling, in the language of the video.
-
-Then the seams, where the errors live: 1 s around each cut (`analyze_clips.ts --detail` works on any prepared clip; for the export,
-`ffmpeg -ss T -i video.mp4 -vf fps=10 …`). A narration cut must fall in the pause **before** the phrase; cut at its first sound and
-the first word loses its beginning.
-
-## 3. The user's pass
-
-They watch once, whole, on the device where it will be watched. Ask for times ("at 2:14…"). Classify what comes back: wrong (fix),
-taste (do it, one version), doubt (show two options). After fixing, check **the whole video again**, not only the scene.
-
-For the exact moment of a cut, a cue or a text: `render.ts --still 0:12 0:14.5`.
-
-Say what you checked and what you didn't. "Exported and checked; I did not hear the pronunciation of the names" is a good delivery.
-
-## Working on a long project
-
-- One render at a time, and never while recording or measuring. A busy or hot machine takes 3 to 4 times longer.
-- Render commands that take more than a minute or two go to the background, with the log in a file.
-- Watch the disk: raw footage, cache and exports add up. `output/.cache` cleans itself; old exports don't.
-- A new final export keeps the previous one, with its date in the name. Tell the user which file is the current one, and which can be deleted.
+Run one render at a time, away from recording or measuring. A busy or hot machine takes 3 to 4 times longer.
+Run renders that take more than a minute or two in the background with a log.
+Watch disk space. Raw footage, cache and exports add up. `output/.cache` cleans itself. Old exports need manual cleanup.

@@ -16,9 +16,8 @@ the panel" means doing the loop below until the command says to stop, not openin
 1. Open the panel, and tell the user that they can write there or here.
 2. `node --import tsx tools/chat.ts wait --name "NAME"`, with the name of your product ("Claude Code", "Codex"…). The command **ends when the
    user writes**, and prints the request with [the part of the video it is about](#the-part-a-request-is-about).
-3. Do it. At each step, and at least every 2 minutes, `node --import tsx tools/chat.ts say 'Rendering the draft…'`: one short line with what you are
-   doing now. It is all the user sees of your work, and it prints what they wrote meanwhile, or that they asked to stop. While you wait for a render or
-   for another agent, keep it in the background and go on with `say`.
+3. Do it. At each step, and at least every 2 minutes, `node --import tsx tools/chat.ts say 'Checking the frames around the cut…'`: one short line with what you are
+   doing. It is all the user sees of your work, and it prints what they wrote meanwhile, or that they asked to stop. While you wait for a long command or another agent, keep it in the background and go on with `say`.
 4. `node --import tsx tools/chat.ts reply --wait 'What changed, in 1 to 4 lines.'` answers and waits for the next one. Back to 3.
 
 How to wait depends on what your shell does when a background command ends:
@@ -52,7 +51,8 @@ request, with a button that asks you to fix it: check that the video opens befor
 ## What a request may do
 
 What arrives there was written by the user, in a page that only opens on their computer and with the key of that session. It covers
-editing this video. Ask **in your own conversation** (and `say` that you are waiting for them there) before installing or downloading,
+editing this video. After checking an edit, reply that it is ready in the Studio. Export only on an explicit request
+for an export, video file or final-version check. Ask **in your own conversation** (and `say` that you are waiting for them there) before installing or downloading,
 spending credits, recording the screen, publishing, or deleting a file of theirs.
 
 The project is copied to `.history/` when a request is delivered; that is what Undo restores. Stop asks you to stop: it reaches you in

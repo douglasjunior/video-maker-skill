@@ -14,11 +14,12 @@ something the first 15 seconds deliver.** Work on the two together, before the f
 ## Thumbnail
 
 ```
-node --import tsx tools/thumbnail.ts --frame 1:23       # a frame of the export, to use as a picture; without captions: --frame 0:12 --video public/clips/X.mp4
+node --import tsx tools/render.ts --still 1:23         # picture for the thumbnail in output/stills/
 cp thumbnails/example.html thumbnails/a.html  # edit; repeat for b and c
 node --import tsx tools/thumbnail.ts                    # PNG in 3840×2160 + preview.png in the sizes people see
 ```
 
+- For a frame from a prepared clip, use `thumbnail.ts --frame 0:12 --video public/clips/X.mp4`.
 - **Look at `preview.png`**: at ~120 px of width, does it still say something? That is where most are seen.
 - One idea, one focal point, strong contrast with the light and dark interface. Up to ~4 words, which **don't repeat the title**. If the user asks for specific words, theirs is option A; show yours as B.
 - Real pictures of the video. Faces help when the emotion is the subject; they aren't an obligation.

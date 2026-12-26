@@ -25,22 +25,24 @@ creates it with the scenes and captions. All tools take `--edit`:
 ```
 node --import tsx tools/generate_shorts.ts --id battery --native
 node --import tsx tools/generate_narration.ts --edit shorts/battery.json
-node --import tsx tools/render.ts --edit shorts/battery.json && node --import tsx tools/check_video.ts --edit shorts/battery.json
+node --import tsx tools/render.ts --edit shorts/battery.json --still 0:02 0:08
 ```
 
 - Compose for vertical: horizontal footage with `fit: "contain"` leaves room above for the title and below for the captions; or use `fill` with `zoom.focus` to place the crop. Use `zoom.focusTo` to pan across a wide photo or clip.
   Animations stack by themselves.
 - **Safe area**: nothing important in the top 10%, in the bottom ~20% and in the right ~12%: the platform's buttons and text are there.
 - Captions are mandatory (many watch without sound), large, centered, always in the same place.
-- **Approve one pilot before making the batch.** Everything the user says about it applies to the others.
+- **Check one pilot and have the user approve it in the Studio before making the batch.** Apply their feedback to the others.
 
 ## Excerpt of the long video
 
 ```
 node --import tsx tools/generate_shorts.ts --id result --scenes test closing --hook "It *lasted 4 hours*"
 node --import tsx tools/generate_shorts.ts --id tip --start 2:10 --end 2:55 --hook "Don't wire it *like this*"
-node --import tsx tools/render.ts --composition Short-result
+node --import tsx tools/render.ts --composition Short-result --still 0:02 0:08
 ```
+
+Use times within the short for stills. Check the crop and hook (`quality.md`), then point the user to `Short-result` in the panel’s Studio.
 
 - The 16:9 picture grows to 1920 px of height and pans following the action: body tracking (if `track_body.ts` already ran), face (MediaPipe, 0.2 MB model, with
   `--download`), motion between frames, or `--center`. Image shots use the last sampled center (initially the middle). The path is smoothed.

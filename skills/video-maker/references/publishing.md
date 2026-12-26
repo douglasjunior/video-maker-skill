@@ -5,7 +5,9 @@ Publishing is irreversible in practice: subscribers are notified once. Show the 
 
 ## Before
 
-- [ ] `check_video.ts` OK on the **exact** file that will be uploaded, and the user watched it whole
+- [ ] current exported file ready to upload. If there is none, ask the user to request an export or click **Export** in the panel
+- [ ] `check_video.ts` OK and every sheet reviewed for the **exact** file that will be uploaded
+- [ ] the user watched the whole video in the Studio or in the exported file
 - [ ] title and thumbnail promise what the opening delivers; description with links tested; chapters valid
 - [ ] music, images and logos with a license; credits given
 - [ ] declarations answered by the owner (below)

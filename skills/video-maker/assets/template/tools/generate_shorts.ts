@@ -28,7 +28,7 @@ const HELP = `Creates a 9:16 Short/Reels from a segment of the long video.
 Usage:
   node --import tsx tools/generate_shorts.ts --id result --start 1:10 --end 2:05 --hook "This UPS *lasts 4 hours*"
   node --import tsx tools/generate_shorts.ts --id test --scenes test closing --hook "Did it work?"
-Then: node --import tsx tools/render.ts --composition Short-result
+Check frames with render.ts --composition Short-result --still TIME [...], then preview Short-result in the panel’s Studio.
 
 Options:
   --id ID               short name of the short (becomes Short-<id>) (required)
@@ -357,7 +357,7 @@ async function main(): Promise<void> {
   project.shorts = shorts;
   saveProject(root, project);
   console.log(`Short '${sid}': ${mmss(start)}–${mmss(end)} (${(end - start).toFixed(1)}s), ${points.length} reframe points`);
-  console.log(`Render: node --import tsx tools/render.ts --composition Short-${sid}`);
+  console.log(`Preview: select Short-${sid} in the Studio (panel: node --import tsx panel/server.ts).`);
 }
 
 main().catch((e) => fail(String((e as Error)?.stack || e)));
