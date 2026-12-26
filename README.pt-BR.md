@@ -81,7 +81,7 @@ Para ser mais preciso:
 
 O agente faz a mudança, conta o que fez e o vídeo se atualiza sozinho. Os botões **▶** embaixo da resposta tocam só o que mudou. Não gostou? Clique em **Undo** para desfazer.
 
-**6. Clique em "Export video"** para exportar o vídeo que está aberto na tela, seja o principal ou um short. O arquivo pronto aparece na pasta `output` do seu projeto.
+**6. Clique em "Export main video"** para exportar o vídeo aberto na tela em qualidade total. O botão mostra o nome do short ou do trecho quando ele está aberto. Use a seta para escolher "Export a light version" ou "Open the exports folder". Quando a exportação estiver pronta, clique em "Open" para assistir ou "Show in folder" para encontrar o arquivo.
 
 Para voltar outro dia, abra o agente na pasta do vídeo e diga *"conecte no painel do vídeo"*.
 

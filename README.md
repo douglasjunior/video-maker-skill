@@ -81,7 +81,7 @@ To be more precise:
 
 The agent makes the change, tells you what it did and the video updates by itself. The **▶** buttons under the answer play only what changed. Didn't like it? **Undo**.
 
-**6. Click "Export video".** It exports the video that is open on the screen, the main one or a short. The finished file appears in the `output` folder of your project.
+**6. Click "Export main video"** to export the video on screen in full quality. The button names the short or excerpt when one is open. Use the arrow for "Export a light version" or "Open the exports folder". When the export is ready, click "Open" to watch it or "Show in folder" to find the file.
 
 To come back another day, open your agent in the video's folder and say *"connect to the video panel"*.
 

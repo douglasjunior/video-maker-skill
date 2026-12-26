@@ -27,6 +27,7 @@ import {WINDOWS, freemotionCommand, isInside, readJson, setupConsole} from '../t
 import {checkFiles, computeTimeline} from '../tools/timeline';
 import {type Stretch, changes} from './changes';
 import {type AgentLine, Chat, type UserLine, announcePanel, forgetPanel, openPanel} from './chat';
+import {exportFileCommands} from './export-file';
 import {snapshotBefore, snapshots, undo} from './history';
 import {type Moment, describeMoment, exportOf, openOf, plainMoment} from './where';
 
@@ -45,7 +46,15 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 
 type PanelEvent = {n: number; type: string; text: string; time: string; [k: string]: unknown};
-type RenderState = {active: boolean; done: number; total: number; phase: string; file: string | null; error: string | null};
+type RenderState = {
+  id: number; name: string; fast: boolean; active: boolean; stopping: boolean;
+  done: number; total: number; phase: string; file: string | null; size: number | null; error: string | null;
+};
+
+const emptyRender = (id = 0): RenderState => ({
+  id, name: '', fast: false, active: false, stopping: false, done: 0, total: 0, phase: '',
+  file: null, size: null, error: null,
+});
 
 const hhmmss = (d = new Date()) => [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':');
 const round = (x: number, nd: number) => Math.round(x * 10 ** nd) / 10 ** nd;
@@ -56,7 +65,7 @@ class State {
   studioProc: ChildProcess | null = null;
   /** its address, once it is ready */
   studio: string | null = null;
-  render: RenderState = {active: false, done: 0, total: 0, phase: '', file: null, error: null};
+  render = emptyRender();
   renderProc: ChildProcess | null = null;
   constructor(public port: number) {}
 
@@ -204,25 +213,12 @@ function followChat(): void {
 async function runRender(what: string[], fast: boolean): Promise<void> {
   const args = ['--import', 'tsx', path.join(ROOT, 'tools', 'render.ts'), ...what];
   if (fast) args.push('--fast');
-  Object.assign(S.render, {active: true, done: 0, total: 0, phase: 'Preparing…', file: null, error: null});
-  let p: ChildProcess;
-  try {
-    p = spawnGroup(process.execPath, args, {cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe']});
-  } catch (e) {
-    Object.assign(S.render, {active: false, error: (e as Error).message});
-    return;
-  }
-  const spawnErr = await new Promise<Error | null>((resolve) => {
-    p.once('spawn', () => resolve(null));
-    p.once('error', (e) => resolve(e));
-  });
-  if (spawnErr) {
-    Object.assign(S.render, {active: false, error: spawnErr.message});
-    return;
-  }
+  const p = spawnGroup(process.execPath, args, {cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe']});
   S.renderProc = p;
   let tail: string[] = [];
   let errors: string[] = [];
+  let file = '';
+  p.on('error', (e) => { errors.push(e.message); });
   const exited = new Promise<number | null>((resolve) => p.once('close', (code) => resolve(code)));
   const onLine = (raw: string) => {
     const line = raw.replace(RE_ANSI, '').trim();
@@ -233,11 +229,9 @@ async function runRender(what: string[], fast: boolean): Promise<void> {
     if (m) Object.assign(S.render, {done: Number(m[1]), total: Number(m[2]), phase: 'Rendering'});
     else if (/Encod|Stitch/i.test(line)) S.render.phase = 'Encoding';
     else if (/Bundl/i.test(line)) S.render.phase = 'Preparing';
-    // tools/render.ts prints "DONE: <path> (…)" when it finishes
-    m = line.match(/^DONE: (.+?) \(/);
-    if (m) S.render.file = path.basename(m[1].replace(/\\/g, '/'));
+    m = line.match(/^DONE: (.+) \([^()]+ of video, [^()]+\)$/);
+    if (m) file = path.resolve(ROOT, m[1]);
   };
-  // stdout + stderr merged (Python used stderr=STDOUT)
   for (const stream of [p.stdout!, p.stderr!]) {
     stream.setEncoding('utf-8');
     let buf = '';
@@ -251,20 +245,40 @@ async function runRender(what: string[], fast: boolean): Promise<void> {
   }
   const code = await exited;
   S.renderProc = null;
+  if (S.render.stopping) {
+    S.render = emptyRender(S.render.id);
+    return;
+  }
   if (code === 3) {
     const text = tail.filter((l) => !l.startsWith('>')).join('\n');
     Object.assign(S.render, {active: false, error: 'authorization required'});
-    S.event('error', `${text}\nIf you agree, tell the agent it can download the render browser, and export again.`);
+    S.event('error', `${text}\nIf you agree, tell the agent it can download the render browser, and export again.`, {exportResult: true});
     return;
   }
-  if (code !== 0) {
-    const summary = (errors.length ? errors : tail.slice(-6)).join('\n');
-    Object.assign(S.render, {active: false, error: summary});
-    S.event('error', `Export failed:\n${summary}`);
-  } else {
-    Object.assign(S.render, {active: false, phase: 'Done'});
-    S.event('reply', `Video exported: output/${S.render.file}`);
+  if (code !== 0) throw new Error((errors.length ? errors : tail.slice(-6)).join('\n') || 'The renderer closed unexpectedly.');
+  const stat = path.dirname(file) === path.join(ROOT, 'output') && fs.lstatSync(file, {throwIfNoEntry: false});
+  if (!stat || !stat.isFile()) {
+    throw new Error('The renderer did not produce an export file.');
   }
+  Object.assign(S.render, {active: false, phase: 'Done', file: path.basename(file), size: stat.size});
+  S.event('reply', `Video exported: output/${S.render.file}`, {exportResult: true});
+}
+
+async function openExport(file: string, reveal: boolean): Promise<void> {
+  for (const {exe, args, success = [0]} of exportFileCommands(process.platform, file, reveal)) {
+    const ok = await new Promise<boolean>((resolve) => {
+      const p = spawn(exe, args, {stdio: 'ignore', detached: !WINDOWS, windowsHide: true, windowsVerbatimArguments: true});
+      const timeout = exe === 'xdg-open' ? setTimeout(() => { p.unref(); resolve(true); }, 2000) : undefined;
+      const finish = (ok: boolean) => {
+        clearTimeout(timeout);
+        resolve(ok);
+      };
+      p.once('error', () => finish(false));
+      p.once('exit', (code) => finish(code !== null && success.includes(code)));
+    });
+    if (ok) return;
+  }
+  throw new ValueError(reveal ? 'Could not show the export in the file manager.' : 'Could not open the export.');
 }
 
 // ------------------------------------------------------------------ data for the panel
@@ -460,16 +474,33 @@ async function handlePost(req: http.IncomingMessage, res: http.ServerResponse, u
       if (S.render.active) return sendError(res, 409, 'an export is already in progress');
       const target = exportOf(ROOT, String(data.composition ?? ''));
       if (!target) return sendError(res, 400, 'the video that is open in the Studio is not in the project');
-      S.render.active = true;
-      void runRender(target.args, data.type !== 'final').catch((e) => {
+      const id = S.render.id + 1;
+      const fast = data.type !== 'final';
+      S.render = {...emptyRender(id), name: target.name, fast, active: true, phase: 'Preparing…'};
+      void runRender(target.args, fast).catch((e) => {
         Object.assign(S.render, {active: false, error: String((e as Error).message)});
-        S.event('error', `Export failed:\n${(e as Error).message}`);
+        S.event('error', `Export failed:\n${(e as Error).message}`, {exportResult: true});
       });
+      return sendJson(res, {ok: true, id});
+    }
+    if (route === '/api/stop-export' || route === '/api/cancel-export') {
+      if (data.id !== undefined && data.id !== S.render.id) return sendError(res, 409, 'The export has changed.');
+      if (route === '/api/stop-export' && S.render.active) {
+        S.render.stopping = true;
+        killTree(S.renderProc);
+      } else if (route === '/api/cancel-export' && !S.render.active) {
+        S.render = emptyRender(S.render.id);
+      }
       return sendJson(res, {ok: true});
     }
-    if (route === '/api/cancel-export') {
-      if (S.render.active) killTree(S.renderProc);
-      else Object.assign(S.render, {phase: '', file: null, error: null}); // the notice of the last one was closed
+    if (route === '/api/open-export' || route === '/api/show-export') {
+      if (data.id !== S.render.id || !S.render.file) return sendError(res, 409, 'This export is no longer available.');
+      const output = path.join(ROOT, 'output');
+      const file = path.join(output, S.render.file);
+      if (!fs.lstatSync(file, {throwIfNoEntry: false})?.isFile()) {
+        return sendError(res, 404, 'The exported file is no longer in the exports folder.');
+      }
+      await openExport(file, route === '/api/show-export');
       return sendJson(res, {ok: true});
     }
     if (route === '/api/open-output') {
