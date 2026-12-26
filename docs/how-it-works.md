@@ -23,7 +23,7 @@ skills/video-maker/
 
 ## One file is the whole edit
 
-`project.json` has scenes → shots → narration → overlays. Changes are fast, can be compared and undone, and only the scenes that changed are rendered again.
+`project.json` has scenes → shots → narration → overlays. Changes are fast and can be compared and undone. The Studio reloads the edit as it changes.
 
 ```json
 {
@@ -51,11 +51,20 @@ The timing rule lives in one place, `src/timeline.ts`, so the durations and warn
 | **Explaining** | bars, flows and your own animations in time with the speech; 3D scenes (exploded view, assembly, energy flow, your GLB) |
 | **Effects** | highlights, checklists, impact word behind the person, cutout without a green screen, skeleton, light trail and 3D critter in the hand |
 | **Sound** | leveled takes, music and clips lowered under the voice, −14 LUFS, stems |
-| **Check** | technical checks and contact sheets of the exported file |
+| **Check** | timeline warnings and stills for every edit, technical checks and contact sheets for exports |
 | **Shorts** | native 9:16 with its own script, or an excerpt that follows the action |
 | **Packaging** | thumbnails from HTML with a preview in the sizes people see, chapters, description, A/B test advice |
 | **Languages** | captions and dubs that fit the original scene lengths |
 | **Publishing** | YouTube upload and scheduling with a check of the limits; guides for Instagram and TikTok |
+
+## Preview and export
+
+Free Motion draws the same picture for the live Studio preview, stills and video export. The agent checks the timeline
+and opens stills of the changed moments before sending the user to the Studio to watch and approve the edit. The audio
+mix can be checked separately with `mix.ts`.
+
+The user asks for a file or clicks **Export** in the panel. Exports render only the scenes that changed. To check a requested file,
+the agent runs `check_video.ts` and reviews its contact sheets.
 
 ## The panel
 
@@ -106,7 +115,7 @@ Each scene can have its own engine and voice.
 
 ## When something goes wrong
 
-- **3D came out black**: `node --import tsx tools/render.ts --gl swangle` (slower, always works).
+- **3D came out black**: `node --import tsx tools/render.ts --still 0:12 --gl swangle` (slower, always works).
 - **The render browser can't be downloaded**: `--browser` with the Chrome you have.
 - More in the "Common problems" section of [`SKILL.md`](../skills/video-maker/SKILL.md).
 

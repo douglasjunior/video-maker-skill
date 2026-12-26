@@ -73,5 +73,5 @@ Each scene has one job. Mark `chapter` where the subject changes (YouTube asks f
 2. Each picture proves its sentence. Doubts are in the scene's `notes` and in your message.
 3. No shot above 8×; moments of trust at 1×.
 4. The length is what was asked (`timeline.ts`), and no warning is unexplained.
-5. Send a **draft** (`render.ts --fast`) with 3 to 5 lines: length, structure, what you took out, what you need. Refine only after the
-   structure is approved.
+5. Check the important frames (`quality.md`). In 3 to 5 lines, give the length, structure, what you took out and what you need. Ask
+   the user to watch in the Studio and approve the structure before you refine it.

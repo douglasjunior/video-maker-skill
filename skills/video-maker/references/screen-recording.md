@@ -12,7 +12,7 @@ A take is lost to something silly far more often than to something hard. Go thro
    only the user can accept. Collect all of them and ask in one go.
 3. **Privacy.** Prefer `--window`: nothing else can appear. On the whole screen: Do Not Disturb/Focus on, messengers and mail
    closed, clean desktop, a separate browser profile without bookmarks. Names, emails, balances, keys and addresses that
-   must appear get covered in the edit (draw a box in an overlay) before anyone else sees a draft.
+   must appear get covered in the edit (draw a box in an overlay) before anyone else sees the preview.
 4. **Same conditions.** Resolution, zoom of the interface (larger than for daily use: it will be watched on a phone), theme,
    language, window size. Write them in `LOG.md`; a missing shot recorded next week must match.
 5. **Space and heat.** 1 h of 60 fps screen takes about 10–30 GB. The tool refuses to start with less than 10 GB free

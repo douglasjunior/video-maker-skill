@@ -44,13 +44,13 @@ const HELP = `usage: render.ts [-h] [--edit FILE] [--fast] [--segment START END]
                  [--no-cache] [--no-gpu] [--gl {${GL_CHOICES.join(',')}}] [--browser BROWSER] [--concurrency N]
                  [--prepare-browser] [--download]
 
-Exports the video. Only the scenes that changed are rendered again; a change of sound renders nothing, and one in src/
-renders everything.
+Use --still to check the edit. Without --still, this makes a video export on request. Exports reuse cached scenes;
+changing the sound keeps the cached picture, and changing src/ renders it again.
 
   node --import tsx tools/render.ts                      # final video, output/<title>.mp4
   node --import tsx tools/render.ts --fast               # draft: half resolution, CRF 28
   node --import tsx tools/render.ts --segment 1:20 1:45  # only a stretch (s or mm:ss)
-  node --import tsx tools/render.ts --still 0:12 0:14.5  # images of these moments, output/stills/ (seconds, instead of a draft)
+  node --import tsx tools/render.ts --still 0:12 0:14.5  # images of these moments, output/stills/ (about a second per image)
   node --import tsx tools/render.ts --still 0:12 --mark 0.62,0.4     # with a cross on that point of the picture (0 to 1)
   node --import tsx tools/render.ts --edit shorts/battery.json       # a native short
   node --import tsx tools/render.ts --composition Short-result       # an excerpt from project.json → "shorts"

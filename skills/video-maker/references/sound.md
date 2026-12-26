@@ -1,8 +1,8 @@
 # Sound
 
 `mix.ts` builds the final sound from the edit and `render.ts` uses it: clips' own sound, narration, effects and music.
-Nothing here needs an audio editor. To listen without rendering: `node --import tsx tools/mix.ts` (seconds), `--stems` for one file
-per source.
+Nothing here needs an audio editor. Run `node --import tsx tools/mix.ts` for the audio alone in seconds. It prints the file path, duration, LUFS and true peak.
+Use `--stems` for separate files.
 
 ## What the mix does by itself
 
@@ -44,5 +44,5 @@ silence and use ffmpeg's `afftdn` on a copy, light (artifacts are worse than a l
 
 ## Listening
 
-You can't hear: measure and let the user listen. `check_video.ts` finds clipping, bursts, offsets and silences. For the rest, send
-the user the audio alone (it loads fast on a phone) with exact questions: "is the voice louder than the music at 1:20?".
+Check the mix measurements and let the user listen. On an export, `check_video.ts` finds clipping, bursts, length mismatches
+and silences. For questions about the mix, send the audio alone (it loads fast on a phone) and ask about a time: "is the voice louder than the music at 1:20?".
