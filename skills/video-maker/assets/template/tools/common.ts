@@ -15,6 +15,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
+import {BROWSER_DOWNLOAD_MB, BROWSER_DOWNLOAD_SOURCE, configuredBrowser, headlessShell} from './browser.mjs';
 import type {Project, Scene} from '../src/types';
 
 export const WINDOWS = process.platform === 'win32';
@@ -510,32 +511,18 @@ export function fraction(txt?: string | null): number {
 
 // ------------------------------------------------------------------ render browser
 
-/** Chromium headless shell installed by `freemotion browser ensure` (Playwright's shared cache). null = not installed. */
-export function headlessShell(): string | null {
-  const home = os.homedir();
-  const cache =
-    process.env.PLAYWRIGHT_BROWSERS_PATH ||
-    (process.platform === 'darwin'
-      ? path.join(home, 'Library', 'Caches', 'ms-playwright')
-      : WINDOWS
-        ? path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'ms-playwright')
-        : path.join(process.env.XDG_CACHE_HOME || path.join(home, '.cache'), 'ms-playwright'));
-  if (!isDir(cache)) return null;
-  const revision = (d: string) => Number(d.split('-').pop());
-  const installs = fs.readdirSync(cache).filter((d) => /^chromium_headless_shell-\d+$/.test(d)).sort((a, b) => revision(b) - revision(a));
-  for (const install of installs) {
-    for (const platform of fs.readdirSync(path.join(cache, install))) {
-      for (const name of ['chrome-headless-shell', 'headless_shell']) {
-        const exe = path.join(cache, install, platform, WINDOWS ? `${name}.exe` : name);
-        if (isFile(exe)) return exe;
-      }
-    }
+export {headlessShell};
+
+export function renderBrowser(explicit?: string): string | null {
+  if (explicit) {
+    if (!isFile(explicit)) fail(`browser not found: ${explicit}`);
+    return path.resolve(explicit);
   }
-  return null;
+  return configuredBrowser() || headlessShell();
 }
 
 export const headlessShellPending = () =>
-  new PendingDownload('Chromium headless shell (renders the video, runs the image models)', '~100 MB', 'cdn.playwright.dev, via `npx freemotion browser ensure`', "Playwright's browser cache");
+  new PendingDownload('Chromium headless shell (renders the video, runs the image models)', `~${BROWSER_DOWNLOAD_MB} MB`, BROWSER_DOWNLOAD_SOURCE, "Playwright's browser cache");
 
 /**
  * How to run the project's Free Motion: straight with Node. Going through npx.cmd on Windows would put the whole
@@ -548,12 +535,28 @@ export function freemotionCommand(root: string): string[] {
   return [process.execPath, path.join(folder, manifest.bin.freemotion)];
 }
 
+export const BROWSER_DOWNLOAD_FAILED = 'Browser download failed.';
+
 /** Installs the render browser. Call only after the user authorized the download. */
 export function installHeadlessShell(root: string): string {
-  const r = run([...freemotionCommand(root), 'browser', 'ensure'], {cwd: root, check: false});
+  // Reinstall even if the marker survived the loss of the executable.
+  const cli = path.join(root, 'node_modules', 'playwright-core', 'cli.js');
+  const r = run([process.execPath, cli, 'install', '--force', 'chromium-headless-shell'], {cwd: root, check: false});
   const exe = headlessShell();
-  if (r.code !== 0 || !exe) throw new Error(`npx freemotion browser ensure failed:\n${(r.stderr || r.stdout).slice(-1200)}`);
-  return exe;
+  if (r.code === 0 && exe) return exe;
+
+  const errors = `${r.stderr}\n${r.stdout}`.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+    .split(/\r?\n/).flatMap((line) => {
+      const match = line.trim().match(/^(?:\w*)Error:\s*(.+)$/);
+      return match ? [match[1]] : [];
+    });
+  const cause = errors.find((line) => /\b(?:ENOSPC|EDQUOT|EACCES|EPERM)\b/.test(line))
+    ?? errors.find((line) => !/^(?:Failed to download\b|Download failure, code=)/i.test(line))
+    ?? errors[0]
+    ?? (r.code ? `The installer exited with code ${r.code}` : 'The installer did not leave a complete browser');
+  const network = /\b(?:ECONN\w*|ENET\w*|EHOST\w*|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE)\b|timed?\s*out|timeout|certificate|socket|proxy|server returned/i.test(cause);
+  const hint = network ? ' Check your internet connection, firewall, or proxy.' : '';
+  throw new Error(`${BROWSER_DOWNLOAD_FAILED} ${cause.replace(/[.:;,]+$/, '')}.${hint}`);
 }
 
 // ------------------------------------------------------------------ text

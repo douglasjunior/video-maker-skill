@@ -98,9 +98,13 @@ Without an NVIDIA GPU (Mac, regular laptop) it's not worth it: stick with RVM.
 | Feature | ★ Recommended | Alternatives |
 |---|---|---|
 | WebGL (3D) | `angle` (GPU) | `--gl swangle` (CPU, always works, 2–3× slower) |
-| Render browser | Chrome Headless Shell (`--prepare-browser --download`, ~100 MB) | `--browser` pointing to an installed Chrome/Chromium |
+| Render browser | Chromium headless shell (project setup, ~100 MB) | `VIDEO_MAKER_BROWSER` or `--browser` pointing to an installed Chrome, Edge or Chromium |
 | Video encoder | graphics card, chosen by itself: VideoToolbox (Mac) or NVENC (NVIDIA, with an ffmpeg that includes it) | the processor, when the card can't or with `--no-gpu`: slower, for a slightly smaller file. Drafts always use it |
 | Parallel tabs | up to 4 (more was slower in tests) | fewer open by themselves when memory runs low |
+
+Project setup with `create_project.mjs --install` includes the render browser from cdn.playwright.dev in Playwright's cache.
+To repair it with authorization, run `node --import tsx tools/render.ts --prepare-browser --download` in the project
+or click **Download** in the panel's setup notice.
 
 ## Phone clips
 

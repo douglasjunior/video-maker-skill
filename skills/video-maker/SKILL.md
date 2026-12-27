@@ -5,7 +5,7 @@ license: MIT
 metadata:
   author: Douglas Nassif Roma Junior (https://github.com/douglasjunior)
   repository: https://github.com/douglasjunior/video-maker-skill
-  version: "1.5.0"
+  version: "1.6.0"
 ---
 
 # Video Maker
@@ -57,13 +57,15 @@ Do the edit check in phase 6 before asking the user to approve the assembly.
 anchored to them (`onWord`, `cues`) and move along when the text changes.
 
 ### 1. Brief
-`node <skill>/scripts/check_environment.mjs` only checks. If something required is missing, show the command it prints
-and wait for the user to install it. Then ask once: "may I install the project dependencies (≈200 MB, only in that
-folder) and the render browser (≈100 MB)?". With the yes:
+`node <skill>/scripts/check_environment.mjs` only checks. If Node.js or ffmpeg is missing, show the command it prints
+and wait for the user to install it. Ask once to install the project dependencies (≈200 MB in the project folder) and
+the render browser (≈100 MB from cdn.playwright.dev in Playwright's cache). With the user's yes, run:
 ```
 node <skill>/scripts/create_project.mjs "<folder>" --title "<title>" --install      # --vertical --fps 60 --language es
-node --import tsx tools/render.ts --prepare-browser --download                                # inside the folder
 ```
+`--install` covers both downloads. For browser repair, run `node --import tsx tools/render.ts --prepare-browser --download`
+inside the project with authorization, or direct the user to **Download** under **Setup needed** in the panel.
+
 Ask **at most 3 questions, all at once**, and only what the material doesn't answer: what the video is about (and what
 only they know); length and where it goes; the voice. Look, pace and style are yours: decide and tell them.
 Keep `LOG.md` from the first day: decisions, what they rejected and why, what was measured, ids of what was published.

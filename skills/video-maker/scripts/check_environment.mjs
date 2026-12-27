@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const HELP = `Checks whether this machine has everything needed to edit with video-maker and says how to install what is missing.
 
 Required: Node.js 20.19+ or 22.12+ (npm/npx), ffmpeg 6+ and ffprobe.
-Recommended: a Chrome/Chromium browser (MediaPipe tracking, render).
+Project setup: Chromium headless shell for rendering. Tracking can also use a system Chrome, Edge or Chromium.
 Optional npm packages, installed on demand by the tools (with authorization): @huggingface/transformers
 (transcription), sherpa-onnx-node + phonemizer (Piper voice, fallback transcription), onnxruntime-node (person cutout). Optional Python 3.9+: only for the Chatterbox / VideoMaMa extras.
 
@@ -22,6 +22,8 @@ options:
 const WINDOWS = process.platform === 'win32';
 const MAC = process.platform === 'darwin';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const { configuredBrowser, headlessShell, PREPARE_BROWSER_COMMAND, BROWSER_DOWNLOAD_MB, BROWSER_DOWNLOAD_SOURCE } =
+  await import(path.basename(HERE) === 'tools' ? './browser.mjs' : '../assets/template/tools/browser.mjs');
 
 function which(name) {
   const exts = WINDOWS ? ['', ...(process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';')] : [''];
@@ -57,6 +59,9 @@ function linuxPackageManager() {
 }
 
 function installHint(item) {
+  if (item === 'renderBrowser') {
+    return `in the project folder, with the user's authorization: ${PREPARE_BROWSER_COMMAND} (≈${BROWSER_DOWNLOAD_MB} MB from ${BROWSER_DOWNLOAD_SOURCE})`;
+  }
   const table = {
     node: { win: 'winget install OpenJS.NodeJS.LTS', mac: 'brew install node',
       apt: 'the LTS from https://nodejs.org/en/download (the one of apt is usually too old)', dnf: 'sudo dnf install nodejs',
@@ -67,12 +72,8 @@ function installHint(item) {
     python: { win: 'winget install Python.Python.3.12', mac: 'brew install python@3.12',
       apt: 'sudo apt install python3 python3-pip', dnf: 'sudo dnf install python3 python3-pip',
       pacman: 'sudo pacman -S python python-pip', zypper: 'sudo zypper install python3' },
-    browser: { win: 'winget install Google.Chrome   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
-      mac: 'brew install --cask google-chrome   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
-      apt: 'sudo apt install chromium   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
-      dnf: 'sudo dnf install chromium   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
-      pacman: 'sudo pacman -S chromium   (or, in the project: node --import tsx tools/render.ts --prepare-browser)',
-      zypper: 'sudo zypper install chromium   (or, in the project: node --import tsx tools/render.ts --prepare-browser)' },
+    trackingBrowser: { win: 'winget install Google.Chrome', mac: 'brew install --cask google-chrome',
+      apt: 'sudo apt install chromium', dnf: 'sudo dnf install chromium', pacman: 'sudo pacman -S chromium', zypper: 'sudo zypper install chromium' },
   };
   const key = WINDOWS ? 'win' : (MAC ? 'mac' : linuxPackageManager());
   return table[item][key];
@@ -146,33 +147,9 @@ function npmPackage(pkg) {
   return null;
 }
 
-function findFile(dir, names, depth) {
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-  for (const e of entries) if (e.isFile() && names.includes(e.name)) return path.join(dir, e.name);
-  if (depth <= 0) return null;
-  for (const e of entries) {
-    if (e.isDirectory()) {
-      const f = findFile(path.join(dir, e.name), names, depth - 1);
-      if (f) return f;
-    }
-  }
-  return null;
-}
-
-/** Browser for MediaPipe (tools/vision.ts) and the render: same search order as the tools. */
-function browser() {
-  const env = process.env.VIDEO_MAKER_BROWSER;
-  if (env && fs.existsSync(env)) return { path: env, source: 'VIDEO_MAKER_BROWSER' };
-  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || (MAC ? path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright')
-    : WINDOWS ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ms-playwright')
-      : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'ms-playwright'));
-  const shell = findFile(cache, ['chrome-headless-shell', 'chrome-headless-shell.exe', 'headless_shell', 'headless_shell.exe'], 3);
-  if (shell) return { path: shell, source: 'render browser' };
+/** MediaPipe can also use a system browser. */
+function trackingBrowser(render) {
+  if (render) return render;
   const candidates = [];
   if (WINDOWS) {
     for (const base of [process.env['PROGRAMFILES'], process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA]) {
@@ -270,9 +247,15 @@ function main() {
     if (vf && vf[0] < 5) lines.push('     → old ffmpeg; version 6 or newer recommended');
   }
 
-  const br = browser();
-  item(!!br, 'Browser (Chromium)', br ? `${br.source}: ${br.path}` : 'not found — MediaPipe tracking/Shorts face, render',
-    installHint('browser'), false);
+  const configured = configuredBrowser();
+  const shell = configured ? null : headlessShell();
+  const render = configured ? { path: configured, source: 'VIDEO_MAKER_BROWSER' }
+    : shell ? { path: shell, source: 'Chromium headless shell' } : null;
+  item(!!render, 'Render browser', render ? `ok (${render.source}): ${render.path}` : 'not found',
+    installHint('renderBrowser'), false);
+  const br = trackingBrowser(render);
+  item(!!br, 'Browser for tracking', br ? `ok (${br.source}): ${br.path}` : 'not found — MediaPipe tracking/Shorts face',
+    installHint('trackingBrowser'), false);
 
   const transformers = npmPackage('@huggingface/transformers');
   const sherpa = npmPackage('sherpa-onnx-node');
@@ -324,16 +307,16 @@ function main() {
       ['VideoMaMa (NVIDIA GPU, NON-commercial use)', videomamaOk(dotenv),
         'manual install ≈10 GB, docs/alternatives.md → Cutout' + (g.toLowerCase().startsWith('nvidia') ? '' : ' — needs an NVIDIA GPU')],
       ['RobustVideoMatting (monetized video / no NVIDIA GPU)', 'asks', onDemand('onnxruntime-node + RVM model')],
-      ['MediaPipe selfie (10× faster, rough edges)', !!br, installHint('browser')]]],
+      ['MediaPipe selfie (10× faster, rough edges)', !!br, installHint('trackingBrowser')]]],
     ['Body tracking', [
-      ['MediaPipe Tasks, heavy model (in the browser)', !!br, installHint('browser')]]],
+      ['MediaPipe Tasks, heavy model (in the browser)', !!br, installHint('trackingBrowser')]]],
     ['3D render', [
       ['ANGLE with GPU (fast)', hasGpu, 'needs a graphics card; without one the render uses the CPU (--gl swangle)'],
       ['SwANGLE on CPU (always works, 2–3× slower)', true, '']]],
     ['Screen recording', screenFeatures(vf)],
     ['Shorts (reframe)', [
       ['follow the body tracking', !!br, 'run track_body on the clip'],
-      ['follow the face (MediaPipe, in the browser)', !!br, installHint('browser')],
+      ['follow the face (MediaPipe, in the browser)', !!br, installHint('trackingBrowser')],
       ['follow the motion (no dependencies)', true, '']]],
     ['Publishing on YouTube', [
       ['upload by the tool (youtubeuploader)', !!which('youtubeuploader') && fs.existsSync(path.join(os.homedir(), '.config', 'video-maker', 'youtube', 'client_secrets.json')),

@@ -23,7 +23,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 
-import {WINDOWS, freemotionCommand, isInside, readJson, setupConsole} from '../tools/common';
+import {BROWSER_DOWNLOAD_MB, BROWSER_DOWNLOAD_SOURCE} from '../tools/browser.mjs';
+import {BROWSER_DOWNLOAD_FAILED, WINDOWS, freemotionCommand, isInside, readJson, renderBrowser, setupConsole} from '../tools/common';
 import {checkFiles, computeTimeline} from '../tools/timeline';
 import {type Stretch, changes} from './changes';
 import {type AgentLine, Chat, type UserLine, announcePanel, forgetPanel, openPanel} from './chat';
@@ -37,6 +38,7 @@ const CHAT = new Chat(ROOT);
 /** The page's side of the messages with the Studio. */
 const EMBED = createRequire(path.join(ROOT, 'package.json')).resolve('freemotion/embed');
 
+const DOWNLOADING_BROWSER = 'Downloading the browser';
 const BODY_LIMIT = 64 * 1024;
 const RE_THUMBNAIL = /^analysis\/thumbnails\/[A-Za-z0-9._-]{1,100}\/m_\d{3}\.jpg$/;
 const RE_ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
@@ -47,12 +49,14 @@ const CONTENT_TYPES: Record<string, string> = {
 
 type PanelEvent = {n: number; type: string; text: string; time: string; [k: string]: unknown};
 type RenderState = {
-  id: number; name: string; fast: boolean; active: boolean; stopping: boolean;
+  id: number; name: string; composition: string | null; fast: boolean; active: boolean; stopping: boolean;
+  downloadingBrowser: boolean;
   done: number; total: number; phase: string; file: string | null; size: number | null; error: string | null;
 };
 
 const emptyRender = (id = 0): RenderState => ({
-  id, name: '', fast: false, active: false, stopping: false, done: 0, total: 0, phase: '',
+  id, name: '', composition: null, fast: false, active: false, stopping: false,
+  downloadingBrowser: false, done: 0, total: 0, phase: '',
   file: null, size: null, error: null,
 });
 
@@ -210,9 +214,10 @@ function followChat(): void {
 
 // ------------------------------------------------------------------ render
 
-async function runRender(what: string[], fast: boolean): Promise<void> {
+async function runRender(what: string[], fast: boolean, download: boolean): Promise<void> {
   const args = ['--import', 'tsx', path.join(ROOT, 'tools', 'render.ts'), ...what];
   if (fast) args.push('--fast');
+  if (download) args.push('--download');
   const p = spawnGroup(process.execPath, args, {cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe']});
   S.renderProc = p;
   let tail: string[] = [];
@@ -225,6 +230,12 @@ async function runRender(what: string[], fast: boolean): Promise<void> {
     if (!line) return;
     tail = [...tail, line].slice(-15);
     if (/\b(Error|ERROR|error:)/.test(line) && !line.includes('│')) errors = [...errors, line].slice(-4);
+    if (line.startsWith('downloading the render browser')) {
+      Object.assign(S.render, {downloadingBrowser: true, phase: DOWNLOADING_BROWSER});
+    } else if (line.startsWith('The render browser is ready:') && S.render.composition !== null) {
+      Object.assign(S.render, {downloadingBrowser: false, phase: 'Preparing…'});
+    }
+    if (S.render.downloadingBrowser) return;
     let m = line.match(/Rendered (\d+)\/(\d+)/);
     if (m) Object.assign(S.render, {done: Number(m[1]), total: Number(m[2]), phase: 'Rendering'});
     else if (/Encod|Stitch/i.test(line)) S.render.phase = 'Encoding';
@@ -245,17 +256,16 @@ async function runRender(what: string[], fast: boolean): Promise<void> {
   }
   const code = await exited;
   S.renderProc = null;
-  if (S.render.stopping) {
+  if (S.render.stopping || code === 3 || (code === 0 && S.render.composition === null)) {
     S.render = emptyRender(S.render.id);
     return;
   }
-  if (code === 3) {
-    const text = tail.filter((l) => !l.startsWith('>')).join('\n');
-    Object.assign(S.render, {active: false, error: 'authorization required'});
-    S.event('error', `${text}\nIf you agree, tell the agent it can download the render browser, and export again.`, {exportResult: true});
-    return;
+  if (code !== 0) {
+    const downloadError = S.render.downloadingBrowser && errors.find((line) => line.startsWith(`ERROR: ${BROWSER_DOWNLOAD_FAILED}`));
+    if (downloadError) throw new Error(downloadError.slice('ERROR: '.length));
+    const details = !errors.length ? tail.slice(-6) : errors;
+    throw new Error(details.join('\n') || 'The renderer closed unexpectedly.');
   }
-  if (code !== 0) throw new Error((errors.length ? errors : tail.slice(-6)).join('\n') || 'The renderer closed unexpectedly.');
   const stat = path.dirname(file) === path.join(ROOT, 'output') && fs.lstatSync(file, {throwIfNoEntry: false});
   if (!stat || !stat.isFile()) {
     throw new Error('The renderer did not produce an export file.');
@@ -408,6 +418,8 @@ function handleGet(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (route === '/api/state') {
       return sendJson(res, {
         studio: S.studio, studioOff: !S.studioProc, undo: snapshots(ROOT).length, render: S.render,
+        browserMissing: !renderBrowser(),
+        browserDownload: `The browser that draws your video: about ${BROWSER_DOWNLOAD_MB} MB, only once, from ${BROWSER_DOWNLOAD_SOURCE}.`,
       });
     }
     if (route === '/api/events') {
@@ -470,16 +482,27 @@ async function handlePost(req: http.IncomingMessage, res: http.ServerResponse, u
       S.event('system', `Undone: "${request.slice(0, 120)}"`, {undo: true});
       return sendJson(res, {ok: true, request});
     }
-    if (route === '/api/export') {
-      if (S.render.active) return sendError(res, 409, 'an export is already in progress');
-      const target = exportOf(ROOT, String(data.composition ?? ''));
-      if (!target) return sendError(res, 400, 'the video that is open in the Studio is not in the project');
+    if (route === '/api/export' || route === '/api/prepare-browser') {
+      if (S.render.active) return sendError(res, 409, 'An export or browser download is already in progress.');
+      const prepare = route === '/api/prepare-browser';
+      const composition = prepare ? null : String(data.composition ?? '');
+      const missing = !renderBrowser();
+      const download = prepare || data.download === true;
+      if (missing && !download) {
+        return sendJson(res, {error: 'Download the render browser before exporting.', browserMissing: true}, 409);
+      }
+      const target = composition === null ? null : exportOf(ROOT, composition);
+      if (!prepare && !target) return sendError(res, 400, 'the video that is open in the Studio is not in the project');
       const id = S.render.id + 1;
-      const fast = data.type !== 'final';
-      S.render = {...emptyRender(id), name: target.name, fast, active: true, phase: 'Preparing…'};
-      void runRender(target.args, fast).catch((e) => {
-        Object.assign(S.render, {active: false, error: String((e as Error).message)});
-        S.event('error', `Export failed:\n${(e as Error).message}`, {exportResult: true});
+      const fast = !prepare && data.type !== 'final';
+      const downloadingBrowser = prepare || missing;
+      S.render = {...emptyRender(id), name: target?.name ?? '', composition, fast, active: true, downloadingBrowser,
+        phase: downloadingBrowser ? DOWNLOADING_BROWSER : 'Preparing…'};
+      void runRender(target?.args ?? ['--prepare-browser'], fast, download).catch((e) => {
+        const message = (e as Error).message;
+        Object.assign(S.render, {active: false, error: message});
+        const title = S.render.downloadingBrowser ? 'Browser download failed' : 'Export failed';
+        S.event('error', message.startsWith(BROWSER_DOWNLOAD_FAILED) ? message : `${title}:\n${message}`, {exportResult: true});
       });
       return sendJson(res, {ok: true, id});
     }

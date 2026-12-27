@@ -7,12 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { BROWSER_DOWNLOAD_MB, BROWSER_DOWNLOAD_SOURCE, PREPARE_BROWSER_ARGS, PREPARE_BROWSER_COMMAND } from '../assets/template/tools/browser.mjs';
 
 const HELP = `Creates a new video project from the video-maker skill template.
 
 Copies the template project (Free Motion + tools + panel) and the guides (docs/).
-Dependencies (npm ci: ~200 MB inside the project folder, nothing global) are only installed with --install,
-after the user authorizes it.
+Use --install after the user authorizes both the project dependencies and the render browser.
 
 Usage:
   node create_project.mjs "C:/Users/me/Videos/DIY UPS" --title "DIY UPS for routers"
@@ -30,7 +30,8 @@ options:
   --4k               3840×2160 (much slower render)
   --language LANGUAGE  narration/caption language, ISO 639-1 code (e.g. "en", "pt", "es").
                      Saved in project.json → narration.language (default "en")
-  --install          runs npm ci (≈200 MB in the project's node_modules/) — only after the user authorizes it`;
+  --install          runs npm ci (≈200 MB in the project's node_modules/) and gets the render browser
+                     (≈${BROWSER_DOWNLOAD_MB} MB from ${BROWSER_DOWNLOAD_SOURCE} in Playwright's cache, if needed)`;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.dirname(HERE);
@@ -143,14 +144,13 @@ function main() {
   fs.writeFileSync(file, JSON.stringify(project, null, 2) + '\n', 'utf8');
   console.log(`Project created at ${destination}`);
 
-  if (!a.install) {
-    console.log("\nDependencies NOT installed (authorization missing). With the user's OK, run in the project folder:");
-    console.log('  npm ci            (≈200 MB in node_modules/, only in this folder)');
-  } else {
+  let needsDependencies = true;
+  let needsBrowser = true;
+  if (a.install) {
     const win = process.platform === 'win32';
     const npm = which(win ? 'npm.cmd' : 'npm') || which('npm');
     if (!npm) {
-      console.log('WARNING: npm not found — install Node.js and run `npm ci` in the project folder.');
+      console.error('WARNING: npm not found. Install Node.js to finish project setup.');
     } else {
       console.log('Installing dependencies (npm ci)… this may take 1–3 minutes.');
       // .cmd files need a shell on Windows (Node >= 20.12 refuses to spawn them directly)
@@ -160,10 +160,21 @@ function main() {
         console.error('ERROR: npm ci failed. Run it again in the project folder and read the message.');
         return 1;
       }
+      needsDependencies = false;
+      const browser = spawnSync(process.execPath, PREPARE_BROWSER_ARGS, { cwd: destination, stdio: 'inherit' });
+      needsBrowser = browser.status !== 0;
+      if (needsBrowser) {
+        console.error('WARNING: The render browser could not be prepared. You can still edit the project and retry the download later.');
+        if (browser.error) console.error(browser.error.message);
+      }
     }
   }
   console.log('\nNext steps:');
-  if (!a.install) console.log('  0. Install the project dependencies (npm ci), with the user\'s authorization');
+  if (needsDependencies || needsBrowser) {
+    console.log(a.install ? '  0. Pending setup in the project folder:' : "  0. With the user's authorization, run in the project folder:");
+    if (needsDependencies) console.log('     npm ci   (≈200 MB in node_modules/)');
+    if (needsBrowser) console.log(`     ${PREPARE_BROWSER_COMMAND}   (≈${BROWSER_DOWNLOAD_MB} MB in Playwright's cache)`);
+  }
   console.log(`  1. With footage: copy it to ${path.join(destination, 'raw')}, or record the screen (tools/record_screen.ts), and then\n     node --import tsx tools/prepare_clips.ts && node --import tsx tools/analyze_clips.ts\n     Only animations and texts: go straight to project.json (docs/project-json.md, docs/animations.md)`);
   console.log('  2. node --import tsx panel/server.ts   (opens the panel in the browser)');
   console.log(JSON.stringify({ project: destination }));

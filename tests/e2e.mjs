@@ -15,7 +15,9 @@ const SKILL = path.join(REPO, 'skills', 'video-maker');
 // spaces, accents and an apostrophe on purpose
 const PROJECT = path.join(path.resolve(process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'video-maker-'))), "Vídeo d'água 1");
 const file = (...parts) => path.join(PROJECT, ...parts);
-const env = {...process.env, ELEVENLABS_API_KEY: 'test', NODE_OPTIONS: `--import=${pathToFileURL(path.join(REPO, 'tests', 'fake_elevenlabs.mjs')).href}`};
+const browserCache = fs.mkdtempSync(path.join(os.tmpdir(), 'video-maker-browser-'));
+process.on('exit', () => fs.rmSync(browserCache, {recursive: true, force: true}));
+const env = {...process.env, PLAYWRIGHT_BROWSERS_PATH: browserCache, VIDEO_MAKER_BROWSER: '', ELEVENLABS_API_KEY: 'test', NODE_OPTIONS: `--import=${pathToFileURL(path.join(REPO, 'tests', 'fake_elevenlabs.mjs')).href}`};
 
 function node(args, {cwd = PROJECT, code = 0} = {}) {
   const r = spawnSync(process.execPath, args, {cwd, env, encoding: 'utf-8', maxBuffer: 1 << 28});
@@ -38,7 +40,11 @@ await step('create the project', () => {
   fs.mkdirSync(path.dirname(PROJECT), {recursive: true});
   const reuse = process.env.NODE_MODULES;
   node([path.join(SKILL, 'scripts', 'create_project.mjs'), PROJECT, '--title', 'Test: one', ...(reuse ? [] : ['--install'])], {cwd: REPO});
-  if (reuse) fs.symlinkSync(path.resolve(reuse), file('node_modules'), 'junction');
+  if (reuse) {
+    fs.symlinkSync(path.resolve(reuse), file('node_modules'), 'junction');
+    tool('render', ['--prepare-browser', '--download']);
+  }
+  assert.match(tool('render', ['--prepare-browser']), /The render browser is ready:/);
   node([path.join('tools', 'check_environment.mjs')]);
   node([file('node_modules', 'typescript', 'bin', 'tsc'), '--noEmit']);
 });
@@ -138,7 +144,6 @@ await step('audio that was paid for is never lost', () => {
 
 const gl = process.env.GL ? ['--gl', process.env.GL] : [];
 await step('export, reusing what did not change', () => {
-  tool('render', ['--prepare-browser', '--download']);
   assert.match(tool('render', gl), /4 to render, 0 from the cache/);
   const project = read('project.json');
   project.music.volume = 0.1;
