@@ -16,7 +16,8 @@ const SKILL = path.join(REPO, 'skills', 'video-maker');
 const PROJECT = path.join(path.resolve(process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'video-maker-'))), "Vídeo d'água 1");
 const file = (...parts) => path.join(PROJECT, ...parts);
 const browserCache = fs.mkdtempSync(path.join(os.tmpdir(), 'video-maker-browser-'));
-process.on('exit', () => fs.rmSync(browserCache, {recursive: true, force: true}));
+// Windows holds the executable for a moment after the browser closes
+process.on('exit', () => fs.rmSync(browserCache, {recursive: true, force: true, maxRetries: 10, retryDelay: 100}));
 const env = {...process.env, PLAYWRIGHT_BROWSERS_PATH: browserCache, VIDEO_MAKER_BROWSER: '', ELEVENLABS_API_KEY: 'test', NODE_OPTIONS: `--import=${pathToFileURL(path.join(REPO, 'tests', 'fake_elevenlabs.mjs')).href}`};
 
 function node(args, {cwd = PROJECT, code = 0} = {}) {
