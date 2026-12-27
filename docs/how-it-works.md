@@ -80,8 +80,13 @@ where the video was (`panel/static/moment.js`), which scene of which file that i
 
 Required on the computer: **Node.js 20.19+** (or 22.12+, needed to use OBS) and **ffmpeg 6+** (8.1+ to record a single window on Windows). No Python.
 
-Inside each video's folder, after a yes: the project dependencies (≈200 MB) and, once per computer, the render browser (≈100 MB). The heavier optional parts
-are installed when a feature needs them for the first time. The tool stops and asks; running it again with `--download` installs:
+After the user agrees, `create_project.mjs --install` installs the project dependencies (≈200 MB in the project folder)
+and Chromium headless shell (≈100 MB from cdn.playwright.dev in Playwright's shared cache). The environment check reports
+the render and tracking browsers separately. If the render browser is missing, the user can authorize its download from
+**Setup needed** in the panel.
+
+The heavier optional parts are installed when a feature first needs them. The tool asks for authorization, then installs
+when run again with `--download`:
 
 | Package | Enables |
 |---|---|

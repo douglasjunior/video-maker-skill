@@ -3,6 +3,10 @@
 `node --import tsx panel/server.ts` opens the video in the browser: the Studio on the left; requests, scenes and clips on the right, with
 Undo and an export button named for the video open in the Studio. The arrow beside the button offers **Export a light version** and **Open the exports folder**. The export status opens progress and **Stop** while rendering, then offers **Open** and **Show in folder** when the file is ready.
 
+If the render browser is missing, **Setup needed** opens with a **Download** button (about 100 MB from cdn.playwright.dev).
+Choosing an export offers **Download and export** for that video and quality. The click authorizes the panel to download
+the browser directly. A failed download can be retried from the same notice, with details in the conversation.
+
 Start the panel in the background. If it is already open, the command opens the page again. It prints the address, which carries the key of that
 session (it changes at each start; with `--no-browser`, give the whole address to the user). It closes, with the Studio, when you end its process. It needs local ports: if your
 shell runs in a sandbox that blocks them, ask to run it outside, or ask the user to run it. The other tools and the chat need no port.

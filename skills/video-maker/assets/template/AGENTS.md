@@ -45,7 +45,9 @@ Recording the screen, spending credits beyond the request, uploading and deletin
 Never install anything (npm, pip, winget, brew…) and never run a tool with `--download` on your own.
 When a tool exits with **code 3 / "AUTHORIZATION REQUIRED"**, stop and tell the user, in one sentence, what needs to be downloaded or
 installed, the size and where it comes from, and ask if you may. Only after an explicit "yes" in the chat run the same command with
-`--download`. The render browser (≈100 MB): `node --import tsx tools/render.ts --prepare-browser --download`.
+`--download`. Project setup with `create_project.mjs --install` covers dependencies and the render browser.
+For browser repair (≈100 MB from cdn.playwright.dev), use `node --import tsx tools/render.ts --prepare-browser --download`
+with authorization. The user can also authorize the download directly in the panel under **Setup needed**.
 Python is only used by Chatterbox and VideoMaMa: if one of their packages is missing, say which one and the command, and wait.
 If the recommended option of a feature isn't available, say so in 1 line and offer to enable it or use the alternative
 (`docs/alternatives.md`; `node tools/check_environment.mjs` shows what works here).

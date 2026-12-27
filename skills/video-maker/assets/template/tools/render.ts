@@ -18,7 +18,6 @@ import {
   ffprobe,
   freeFile,
   freemotionCommand,
-  headlessShell,
   headlessShellPending,
   installHeadlessShell,
   isMain,
@@ -28,6 +27,7 @@ import {
   projectRoot,
   pyJsonDumps,
   readProject,
+  renderBrowser,
   requireFfmpeg,
   run,
   safeName,
@@ -268,12 +268,7 @@ function join(pictures: string[], sound: string, output: string): void {
 // ------------------------------------------------------------------ main
 
 function chooseBrowser(root: string, explicit: string | undefined, download: boolean): string {
-  const given = explicit || process.env.VIDEO_MAKER_BROWSER;
-  if (given) {
-    if (!fs.existsSync(given)) fail(`browser not found: ${given}`);
-    return path.resolve(given);
-  }
-  const installed = headlessShell();
+  const installed = renderBrowser(explicit);
   if (installed) return installed;
   if (!download) askAuthorization([headlessShellPending()], 'Alternative without a download: --browser PATH_TO_INSTALLED_CHROME.');
   console.log('downloading the render browser (first time only)…');
@@ -316,10 +311,8 @@ async function main(): Promise<void> {
   if (a.gl !== undefined && !GL_CHOICES.includes(a.gl)) fail(`--gl: choose from ${GL_CHOICES.join(', ')}`, 2);
   const root = projectRoot();
   const browser = chooseBrowser(root, a.browser, !!a.download);
-  if (a['prepare-browser']) {
-    console.log(`The render browser is ready: ${browser}`);
-    return;
-  }
+  if (a['prepare-browser'] || a.download) console.log(`The render browser is ready: ${browser}`);
+  if (a['prepare-browser']) return;
   const started = Date.now();
   const project = readProject(root);
   const timeline = computeTimeline(project);

@@ -105,8 +105,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .export-status[data-status="preparing"] .export-ring { animation: export-spin 1s linear infinite; }
 .export-status[data-status="ready"] .export-icon { color: var(--ok); }
 .export-status[data-status="failed"] .export-icon { color: var(--alert); }
-.export-status:is([data-status="ready"], [data-status="failed"]) .export-ring { display: none; }
-.export-status:is([data-status="preparing"], [data-status="active"]) .export-icon { display: none; }
+.export-status:is([data-status="ready"], [data-status="failed"], [data-status="setup"]) .export-ring { display: none; }
+.export-status:is([data-status="preparing"], [data-status="active"], [data-status="setup"]) .export-icon { display: none; }
 @keyframes export-spin { to { transform: rotate(270deg); } }
 .export-popup {
   position: absolute; z-index: 3; right: 0; top: calc(100% + 6px);
