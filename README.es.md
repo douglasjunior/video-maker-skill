@@ -156,3 +156,13 @@ Cuéntale al agente qué pasó: ve el error y conoce los problemas comunes. Si n
 - [Cómo contribuir](CONTRIBUTING.md) *(en inglés)*
 
 Hecho con [Free Motion](https://github.com/douglasjunior/freemotion). [Licencia MIT](LICENSE) © [Douglas Nassif Roma Junior](https://douglasjunior.work).
+
+## Autor y más proyectos
+
+<p align="center">
+  <a href="https://douglasjunior.work"><img src=".github/assets/portfolio-banner.svg" alt="Descubre más proyectos de código abierto de Douglas Junior" width="800"></a>
+</p>
+
+<p align="center">
+  Descubre más bibliotecas de código abierto, motores de animación y herramientas para desarrolladores en <a href="https://douglasjunior.work"><b>douglasjunior.work</b></a>.
+</p>

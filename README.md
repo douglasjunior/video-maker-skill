@@ -156,3 +156,13 @@ Tell the agent what happened: it can see the error and knows the common problems
 - [How to contribute](CONTRIBUTING.md) *(in English)*
 
 Made with [Free Motion](https://github.com/douglasjunior/freemotion). [MIT license](LICENSE) © [Douglas Nassif Roma Junior](https://douglasjunior.work).
+
+## Author and more projects
+
+<p align="center">
+  <a href="https://douglasjunior.work"><img src=".github/assets/portfolio-banner.svg" alt="Discover more open source projects by Douglas Junior" width="800"></a>
+</p>
+
+<p align="center">
+  Discover more open-source libraries, animation engines and developer tools at <a href="https://douglasjunior.work"><b>douglasjunior.work</b></a>.
+</p>
